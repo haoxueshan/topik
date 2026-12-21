@@ -73,16 +73,16 @@ function toast(msg, ms = 2600) {
 }
 
 // 通用弹窗：resolve(按钮的 value)，点遮罩 / Esc = null；modal.close(v) 从外面关
-function modal(html, { wide = false } = {}) {
+function modal(html, { wide = false, dismissible = true } = {}) {
   const box = $('#modal');
   box.innerHTML = `<div class="card dlg${wide ? ' wide' : ''}">${html}</div>`;
   box.hidden = false;
   return new Promise(resolve => {
     const done = v => { box.hidden = true; box.innerHTML = ''; box.onclick = null; document.removeEventListener('keydown', onKey, true); resolve(v); };
-    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+    const onKey = e => { if (dismissible && e.key === 'Escape') { e.stopPropagation(); done(null); } };
     document.addEventListener('keydown', onKey, true);
     box.onclick = e => {
-      if (e.target === box) return done(null);
+      if (dismissible && e.target === box) return done(null);
       const b = e.target.closest('[data-v]');
       if (b) done(b.dataset.v);
     };
@@ -1201,7 +1201,8 @@ function renderHistory() {
   }).join('');
   $('#app').innerHTML = `
   <div class="page">
-    <div class="page-top"><button class="btn ghost" data-act="home">‹ 首页</button><h2>做题记录 · ${esc(lvOf(level).name)}</h2></div>
+    <div class="page-top"><button class="btn ghost" data-act="home">‹ 首页</button><h2>做题记录 · ${esc(lvOf(level).name)}</h2>
+      ${EXAM.study ? '<button class="btn ghost clear-practice" data-clear>清除练习记录</button>' : ''}</div>
     <div class="card sec-card">${rows ? `<table class="groups"><thead><tr><th>时间</th><th>试卷</th><th>内容</th><th class="r" style="text-align:right">用时</th><th style="text-align:right">成绩</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty" style="padding:14px 0">还没有记录。</div>'}</div>
   </div>`;
 }

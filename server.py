@@ -159,6 +159,43 @@ def get_data(name: str):
         return read(name)
 
 
+@app.post("/api/study/clear")
+def clear_study(value: dict):
+    # A scope is an exact paper or subject identifier, or an explicit "all".
+    scope = value.get("scope")
+    include = value.get("includeAttempts", False)
+    if not isinstance(scope, str) or type(include) is not bool:
+        raise HTTPException(400, "清除范围无效")
+    if scope != "all" and scope not in TESTS:
+        tid, _, part = scope.rpartition("-")
+        if (tid not in TESTS or part not in ("L", "R", "W")
+                or part not in TESTS[tid]["q"] or include):
+            raise HTTPException(400, "清除范围无效")
+
+    def matches(key):
+        return scope == "all" or key.startswith(scope + "-")
+
+    with locked():
+        state = read("study", {"items": {}})
+        removed = [key for key in state["items"] if matches(key)]
+        for key in removed:
+            del state["items"][key]
+        if state.get("last") and matches(state["last"]):
+            state.pop("last")
+        write("study", state)
+
+        deleted = []
+        if include:
+            records = read("records") or {}
+            attempts = records.get("attempts", [])
+            deleted = [a["id"] for a in attempts if a.get("mode") in ("practice", "redo")
+                       and (scope == "all" or a.get("testId") == scope)]
+            if deleted:
+                records["attempts"] = [a for a in attempts if a["id"] not in deleted]
+                write("records", records)
+        return {"study": state, "deleted": deleted, "count": len(removed)}
+
+
 def update(name, value):
     with locked():
         if name in {"records", "active"}:

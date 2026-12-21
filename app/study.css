@@ -37,6 +37,12 @@ button:disabled {cursor:default}
 .section-name {margin:0 0 15px}
 .section-name h2 {font-size:21px}
 .section-name h2 span {color:var(--ink3)}
+.clear-practice.btn {color:var(--ink2);font-size:13px;padding:0 6px;min-height:40px}
+.clear-practice:hover {color:var(--ng)}
+#clear-scope {display:block;width:100%;padding:10px;margin:6px 0 12px;border:1px solid var(--line2);border-radius:8px;background:white;color:var(--ink);font:inherit;font-size:16px}
+.clear-extra {display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.clear-extra input {width:18px;height:18px;accent-color:var(--accent);flex:none}
+.btn.clear-confirm {background:var(--ng);color:white;border-color:var(--ng)}
 .section-name>span,.count,.dashboard footer,.sheet-mode,.writing p,#saved {color:var(--ink3)}
 .practice-grid {display:grid;grid-template-columns:1.8fr 1fr;gap:22px}
 .subjects {display:grid;padding:0 26px}

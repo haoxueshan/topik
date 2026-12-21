@@ -14,7 +14,7 @@ function formatNotes(text) {
         html+='<tr>'+cells(rows[++i]).map(x=>'<td>'+inline(x)+'</td>').join('')+'</tr>';
       html+='</tbody></table></div>';
     } else if (/^#+ /.test(s)) html+='<h3>'+inline(s.replace(/^#+ /,''))+'</h3>';
-    else if(s) html+='<p>'+inline(s.replace(/^[-*] /,'• '))+'</p>';
+    else if(s) html+='<p>'+inline(s.replace(/^[-*]\s+/,'• '))+'</p>';
   }
   return html;
 }
@@ -36,7 +36,7 @@ function explanation(notes, request, health) {
     content.textContent=cacheOnly?'读取缓存…':'正在生成解析，可继续做题…';
     try {
       const result=await askAI('/api/explain',{...request,refresh,cacheOnly});
-      content.innerHTML=result.text ? formatNotes(result.text) : health.ai?'自动解析已关闭。':'暂无缓存。配置 AI 后可生成详细讲解。';
+      content.innerHTML=result.text ? formatNotes(result.text) : health.ai?'自动解析已关闭。':'暂无缓存。配置 AI 后可生成重点词汇与核心语法。';
       if (!result.text && request.key==='102-II-L-1') {
         const note=await fetch('data/102-II-L-1.md');
         if (note.ok) content.innerHTML=formatNotes(await note.text());

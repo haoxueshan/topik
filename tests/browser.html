@@ -36,7 +36,10 @@ async function run(){
  click('[data-pick="2"]');
  check(find('[data-pick="2"].yes') && find('.verdict').innerText.includes('2/2') && win().location.hash==='#102-II-L-1','immediate 2/2 stays');
  await wait(()=>find('#script-art canvas')&&find('.content table'));
- check(find('.content').innerText.includes('고르시면') && find('.content').innerText.includes('官方答案为②'),'offline lesson and vocabulary table');
+ check([...all('.content h3')].map(x=>x.textContent).join(',')==='重点词汇,核心语法'
+   && find('.content').innerText.includes('고르시면') && all('.content tbody tr').length===8
+   && all('.content p strong').length===4 && find('.content').innerText.match(/例句/g)?.length===4
+   && !find('.content').innerText.includes('官方答案'),'only vocabulary and grammar in offline notes');
  click('#notes article button');await wait(()=>find('.content .wrong'));
  check(find('.yes')&&find('.content table'),'failed generation preserves grading and previous lesson');
  check(find('.translation').innerText.length>12,'transcript + translation without API');fit('graded');
@@ -68,6 +71,20 @@ async function run(){
  click('#reference');await wait(()=>find('.original img')?.naturalWidth>0);click('.orig .primary');
  click('#review');await wait(()=>find('#notes article').textContent.includes('未配置'));
  check(true,'writing reference and unconfigured AI');click('#back');
+ click('[data-clear]');fit('clear dialog');
+ check(find('#clear-scope').value==='102-II'&&!find('#clear-attempts').checked,'clear defaults to current paper only');
+ click('[data-v="next"]');await wait(()=>find('.clear-confirm'));
+ click('[data-v=""]');await sleep(50);
+ check(find('.L .count').textContent.startsWith('1 /'),'cancel retains progress');
+ click('[data-clear]');
+ const scope=find('#clear-scope');scope.value='102-II-L';scope.dispatchEvent(new Event('change'));
+ check(find('.clear-extra').hidden,'subject clear protects full attempts');
+ click('[data-v="next"]');await wait(()=>find('.clear-confirm'));click('.clear-confirm');
+ await wait(()=>find('.L .count').textContent.startsWith('0 /'));
+ check(find('.R .count').textContent.startsWith('1 /')&&find('.W .count').textContent.startsWith('1 /'),'subject clear preserves other progress');
+ await reload(()=>find('.dashboard'));
+ click('.L [data-question]');check(!find('.verdict')&&win().location.hash==='#102-II-L-1','fresh practice after clearing and reload');
+ click('#back');
  click('[data-round="37-II"]');click('.L [data-question]');
  await wait(()=>+find('#player input').max>0);
  check(+find('#player input').max<180,'37 cue');
@@ -89,6 +106,15 @@ async function run(){
  check(find('#hero').innerText.includes('102'),'2 listening + 100 writing exam score');
  click('[data-result]');check(!!find('[data-pick="2"].yes'),'post exam analysis');
  click('#back');click('[data-act=home]');
+ click('[data-act=history]');click('[data-clear]');
+ const allScope=find('#clear-scope');allScope.value='all';allScope.dispatchEvent(new Event('change'));
+ click('#clear-attempts');click('[data-v="next"]');await wait(()=>find('.clear-confirm'));
+ check(find('.dlg').textContent.includes('全部回次'),'confirm all levels');
+ const oldHistory=find('.page');
+ click('.clear-confirm');await wait(()=>find('#modal').hidden && find('.page')!==oldHistory);
+ check(all('tr.g').length===1,'history retains mock exam');
+ click('[data-act=home]');await reload(()=>find('.dashboard'));
+ check(!find('.continue')&&[...all('.count')].every(x=>x.textContent.startsWith('0 /')),'all practice reset after reload');
  click('[data-l="I"]');click('.R [data-question]');check(win().location.hash==='#102-I-R-31','level I reading');
 }
 run().catch(e=>log.push(e.stack,win().document.body.innerText.slice(0,350))).finally(()=>fetch('/report',{method:'POST',body:log.join('\n')}));

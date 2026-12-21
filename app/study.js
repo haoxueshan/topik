@@ -28,7 +28,7 @@ function createStudy(state, favorites, health) {
   const icon = name => `<svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" stroke-width="1.8" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none">${icons[name]}</svg>`;
   const keyOf = (t, it) => `${t.id}-${it.part}-${it.label}`;
   const subject = (t, it) => LV[t.level].parts[it.part].zh;
-  const items = state.items;
+  let items = state.items;
   const choices = '①②③④';
   let current, draftTimer, player, queue = Promise.resolve();
 
@@ -72,7 +72,7 @@ function createStudy(state, favorites, health) {
     localStorage.setItem('topik.level', level);
     tests = tests.filter(t => health.papers.includes(t.id));
     const last = lookup(state.last);
-    const t = tests.find(x => x.id === localStorage.getItem('topik.paper.'+level)) || tests[0];
+    const t = selectedPaper(tests);
     $('#app').innerHTML = `<header class="site"><div class="wrap line">
       <div class="wordmark"><b lang="ko">한</b> TOPIK <span>自习室</span></div>
       <nav class="line">
@@ -94,10 +94,73 @@ function createStudy(state, favorites, health) {
       renderHome();
     });
   }
+  function selectedPaper(tests) {
+    const selected=localStorage.getItem('topik.paper.'+REC.prefs.level);
+    return tests.find(x=>x.id===selected) || tests[0];
+  }
+
+  async function clearPractice() {
+    const paper=selectedPaper(testsOf(REC.prefs.level).filter(t=>health.papers.includes(t.id)));
+    const name=paper && `第 ${paper.n} 回 TOPIK ${paper.level}`;
+    const scopes=paper ? [
+      [paper.id, name+' · 全科'],
+      ...paper.parts.map(p=>[paper.id+'-'+p, name+' · '+LV[paper.level].parts[p].zh])
+    ] : [];
+    scopes.push(['all','全部回次（TOPIK I 和 II）']);
+    const choice=modal(`<h3>清除练习记录</h3>
+      <label for="clear-scope">清除范围</label>
+      <select id="clear-scope">${scopes.map(([id,title])=>`<option value="${id}">${title}</option>`).join('')}</select>
+      <p>将清除所选范围内的单题作答、错题统计、写作草稿和续练进度。</p>
+      <label class="clear-extra"><input type="checkbox" id="clear-attempts">同时清除已交卷的整科练习和错题重做</label>
+      <p>保留模考成绩、未交卷进度、收藏和 AI 解析缓存。保留的记录仍会计入错题本。</p>
+      <div class="acts"><button class="btn" data-v="">取消</button><button class="btn primary" data-v="next">下一步</button></div>`);
+    const select=$('#clear-scope'), extra=$('#clear-attempts');
+    select.onchange=()=>{
+      extra.checked=false;
+      extra.parentElement.hidden=select.value!=='all' && select.value!==paper?.id;
+    };
+    if (await choice!=='next') return;
+    const scope=select.value, includeAttempts=extra.checked;
+    const target=select.selectedOptions[0].textContent;
+    const what='单题记录'+(scope.endsWith('-L') || scope.endsWith('-R')?'':'（含写作草稿）')+
+      (includeAttempts?'、已交卷的整科练习和错题重做':'');
+    const confirmed=await modal(`<h3>确认清除练习记录？</h3><p><b>${esc(target)}</b></p>
+      <p>即将删除${what}。所有设备共享这份记录，清除后无法撤销。</p>
+      <div class="acts"><button class="btn" data-v="">取消</button>
+      <button class="btn clear-confirm" data-v="clear">确认清除</button></div>`);
+    if (confirmed!=='clear') return;
+    modal('<p role="status">正在清除练习记录…</p>',{dismissible:false});
+    try {
+      await queue;
+      if (includeAttempts && recTimer) {
+        clearTimeout(recTimer);
+        recTimer=0;
+        await api('/api/records',REC);
+      }
+      const response=await fetch('/api/study/clear',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({scope,includeAttempts})
+      });
+      if (!response.ok) throw Error();
+      const result=await response.json();
+      state=result.study;
+      items=state.items;
+      const deleted=new Set(result.deleted);
+      REC.attempts=REC.attempts.filter(a=>!deleted.has(a.id));
+      if (view==='history') renderHistory();
+      if (view==='home') renderHome();
+      toast(result.count || deleted.size ? '已清除所选练习记录' : '所选范围内没有练习记录');
+    } catch {
+      toast('清除未完成，请刷新页面检查记录',4500);
+    } finally {
+      modal.close();
+    }
+  }
+
   function paperPanel(t) {
     const lv = LV[t.level];
     const parts = ['L','R','W'].filter(p => t.parts.includes(p));
-    return `<div class="line section-name"><h2>第 ${t.n} 回 <span>·</span> TOPIK ${t.level}</h2><span>${t.year} 年真题</span></div>
+    return `<div class="line section-name"><h2>第 ${t.n} 回 <span>·</span> TOPIK ${t.level}</h2><button class="btn ghost clear-practice" data-clear>清除练习记录</button></div>
       <div class="practice-grid">
       <section class="subjects">${parts.map(p=>{
         const list = t.items.filter(i=>i.part===p);
@@ -465,6 +528,7 @@ function createStudy(state, favorites, health) {
   }
   document.addEventListener('click',e=>{
     const d=e.target.closest('button')?.dataset;
+    if(d?.clear!==undefined) clearPractice();
     if(d?.question) open(d.question,null,view==='mistakes');
     if(d?.analysis) open(d.analysis,{mistake:true,choice:+d.choice});
     if(d?.result) {
