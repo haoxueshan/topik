@@ -1,0 +1,95 @@
+<!doctype html><meta charset="utf-8"><iframe width="1024" height="768" src="/"></iframe>
+<script>
+const frame=document.querySelector('iframe'),log=[];
+const win=()=>frame.contentWindow, find=s=>win().document.querySelector(s), all=s=>win().document.querySelectorAll(s),
+click=s=>{if(!find(s))throw Error('Missing '+s);find(s).click()}, sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function wait(f){for(let i=0;i<100;i++){if(f())return;await sleep(40)}throw Error('timeout '+f)}
+function check(ok,msg){if(!ok) throw Error(msg);log.push('OK '+msg)}
+function fit(label) {
+ for(let [w,h] of [[390,844],[320,670],[1024,768],[1180,820]]) {
+  frame.width=w;frame.height=h;
+  const doc=win().document.documentElement;
+  if(doc.scrollWidth>w) log.push('OVERFLOW '+w+' '+label+' '+doc.scrollWidth);
+ }
+ frame.width=1024;frame.height=768;
+}
+async function reload(done) {
+ const d=win().document;
+ win().location.reload();
+ await wait(()=>d!==win().document && done());
+}
+async function run(){
+ await wait(()=>find('.dashboard'));
+ check(all('[data-round]').length===10 && find('.levels .on').innerText==='TOPIK II','papers, level');
+ fit('dashboard');
+ click('.L [data-question]');
+ await wait(()=>find('#paper-art canvas') && find('#duration').textContent!=='–:––');
+ check(find('[data-pick="4"]').getBoundingClientRect().bottom<find('footer').getBoundingClientRect().top,'options visible');
+ fit('listening');
+ check(win().performance.getEntriesByType('resource').some(e=>e.name.endsWith('01.mp3')) || +find('#player input').max>75,'01.mp3');
+ click('.play');await wait(()=>+find('#player input').value>0.2);click('.play');
+ click('#skip5');await wait(()=>+find('#player input').value>=5);
+ check(+find('#player input').value>=5,'play,pause,seek');
+ const seek=find('#player input');seek.value=21;seek.dispatchEvent(new Event('input'));
+ await wait(()=>find('#elapsed').textContent==='0:21');
+ click('#loop');check(find('#loop').ariaPressed==='true','drag and repeat toggle');
+ click('[data-pick="2"]');
+ check(find('[data-pick="2"].yes') && find('.verdict').innerText.includes('2/2') && win().location.hash==='#102-II-L-1','immediate 2/2 stays');
+ await wait(()=>find('#script-art canvas')&&find('.content table'));
+ check(find('.content').innerText.includes('고르시면') && find('.content').innerText.includes('官方答案为②'),'offline lesson and vocabulary table');
+ click('#notes article button');await wait(()=>find('.content .wrong'));
+ check(find('.yes')&&find('.content table'),'failed generation preserves grading and previous lesson');
+ check(find('.translation').innerText.length>12,'transcript + translation without API');fit('graded');
+ click('#retry');click('[data-pick="4"]');
+ check(find('[data-pick="4"].no')&&find('[data-pick="2"].yes'),'wrong and correct shown');
+ click('#favorite');await wait(()=>find('#favorite').ariaPressed==='true');
+ click('#next');check(win().location.hash==='#102-II-L-2','next');
+ click('#prev');check(!!find('.no'),'previous');
+ await sleep(400);
+ await reload(()=>find('.verdict'));
+ check(!!find('.no') && find('#favorite').ariaPressed==='true','restore answer and favorite');
+ click('#back');click('[data-act="mistakes"]');
+ check(!!find('[data-analysis]'),'wrong list');
+ click('[data-analysis]');check(!!find('.no'),'analysis from mistakes');
+ click('#back');click('[data-act="master"]');check(!find('[data-analysis]'),'remove');
+ click('[data-act="home"]');click('#stars');click('[data-v="102-II-L-1"]');await wait(()=>find('#favorite'));click('#favorite');await wait(()=>find('#favorite').ariaPressed==='false');
+ check(true,'favorite practice and cancel');
+ click('#back');click('.R [data-question]');click('[data-pick="1"]');
+ check(!!find('[data-pick="1"].yes'),'reading');
+ click('#card');click('[data-v="19"]');await wait(()=>win().location.hash==='#102-II-R-20'&&find('canvas'));
+ check(find('canvas').height>700,'shared reading');
+ click('#back');click('.W [data-question]');
+ check(all('textarea').length===2,'writing blanks');
+ click('#next');click('#next');
+ const input=find('textarea');input.value='한국어를 공부합니다.';input.dispatchEvent(new Event('input'));
+ await wait(()=>find('#saved').innerText.includes('已保存'));fit('writing');
+ await reload(()=>find('textarea'));
+ check(find('textarea').value==='한국어를 공부합니다.','Korean draft and refresh');
+ click('#reference');await wait(()=>find('.original img')?.naturalWidth>0);click('.orig .primary');
+ click('#review');await wait(()=>find('#notes article').textContent.includes('未配置'));
+ check(true,'writing reference and unconfigured AI');click('#back');
+ click('[data-round="37-II"]');click('.L [data-question]');
+ await wait(()=>+find('#player input').max>0);
+ check(+find('#player input').max<180,'37 cue');
+ click('#back');click('[data-round="102-II"]');click('[data-act="exam"]');
+ await wait(()=>find('.sess'));
+ fit('exam');click('.bub[data-n="2"]');
+ check(all('.it').length===50&&!find('[data-act=reveal]')&&!find('#notes')&&find('[data-tab=script]').hidden,'exam 50 no reveal');
+ click('[data-act=exit]');click('[data-v="1"]');await wait(()=>find('[data-act=resume]'));
+ click('.L [data-question]');click('#back');await sleep(350);
+ await reload(()=>find('[data-act=resume]'));click('[data-act=resume]');
+ check(find('#answered').textContent==='1','exam resume independent of study');
+ async function submit(){click('[data-act=submit]');click('[data-v="1"]');await sleep(150)}
+ await submit();click('[data-act=next-booklet]');fit('exam writing');
+ check(all('.wit').length===4,'4 writing');
+ await submit();click('[data-act=next-booklet]');check(all('.it').length===50,'50 reading');
+ await submit();await wait(()=>find('#hero'));
+ check(find('#hero').innerText.includes('300')||win().document.body.innerText.includes('300'),'300 exam results');
+ for(const input of all('[data-act=wself]')) {input.value=input.max;input.dispatchEvent(new Event('input',{bubbles:true}))}
+ check(find('#hero').innerText.includes('102'),'2 listening + 100 writing exam score');
+ click('[data-result]');check(!!find('[data-pick="2"].yes'),'post exam analysis');
+ click('#back');click('[data-act=home]');
+ click('[data-l="I"]');click('.R [data-question]');check(win().location.hash==='#102-I-R-31','level I reading');
+}
+run().catch(e=>log.push(e.stack,win().document.body.innerText.slice(0,350))).finally(()=>fetch('/report',{method:'POST',body:log.join('\n')}));
+</script>

@@ -10,3 +10,6 @@ __pycache__/
 # cues.py --check 每次现写的临时清单（里面是本机绝对路径）
 scratch/sil/*.lst
 *.bak
+
+/.env
+/.venv/

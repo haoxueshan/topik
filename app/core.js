@@ -119,7 +119,7 @@ function saveActive(now = false) {
 window.addEventListener('pagehide', () => {
   if (SV && !SV.review) { syncAudioState(); syncViewState(); }
   if (recTimer) navigator.sendBeacon('/api/records?closing=1', JSON.stringify(REC));   // 还没来得及写的（beacon 上限 64 KB，平时早就存过了）
-  navigator.sendBeacon('/api/active?closing=1', ACTIVE ? JSON.stringify(ACTIVE) : 'null');
+  if (!EXAM.study || (SV && !SV.review)) navigator.sendBeacon('/api/active?closing=1', ACTIVE ? JSON.stringify(ACTIVE) : 'null');
 });
 setInterval(() => fetch('/api/ping').catch(() => {}), 60000);
 
@@ -169,6 +169,7 @@ function mistakeMap(level) {
       e.ts = a.finishedAt;
     }
   }
+  EXAM.study?.mergeMistakes(res, level);
   const out = [];
   for (const [tid, m] of Object.entries(res)) {
     const t = TESTS[tid];
@@ -181,6 +182,7 @@ function mistakeMap(level) {
 // ---------------------------------------------------------------- 路由
 function go(v, ...args) {
   if (SV) unmountSession();
+  if (view === 'study') EXAM.study.leave();
   view = v;
   window.scrollTo(0, 0);
   ({ home: renderHome, result: renderResult, mistakes: renderMistakes, history: renderHistory, brk: renderBreak })[v]?.(...args);
@@ -205,6 +207,7 @@ function renderHome() {
       <button class="btn" data-act="drop-active">放弃</button><button class="btn primary" data-act="resume">继续</button></div>`;
   }
 
+  if (EXAM.study) return EXAM.study.home(tests, resume, mkN, recent);
   $('#app').innerHTML = `
   <div class="home">
     <div class="home-top">
@@ -1128,6 +1131,7 @@ function renderResult(a) {
     ${wcard}
     <div class="result-acts">
       <button class="btn primary" data-act="review" data-id="${esc(a.id)}">对照卷子订正${wrong ? `（错 ${wrong} 题）` : ''}</button>
+      ${EXAM.study ? `<button class="btn" data-result="${esc(a.id)}">逐题解析</button>` : ''}
       ${again}
       ${wrong ? '<button class="btn" data-act="mistakes">去错题本</button>' : ''}
     </div>
@@ -1165,6 +1169,7 @@ function renderMistakes() {
         <span class="grow">${tl(it.long)} <span class="t">${tn(it.grp.name)}</span></span>
         <span class="mk-ans">你选 <span class="your">${e.lastAns || '没答'}</span> · 正确 <span class="right spoil" data-act="spoil" data-a="${it.ans}" title="点一下看答案">看答案</span></span>
         <span class="muted" style="font-size:12px">错 ${e.wrong} 次</span>
+        ${EXAM.study ? `<small>${fmtDate(e.ts)}</small><button class="btn sm" data-question="${t.id}-${it.part}-${it.label}">练习</button><button class="btn sm" data-analysis="${t.id}-${it.part}-${it.label}" data-choice="${e.lastAns}">解析</button>` : ''}
         <button class="btn sm ghost" data-act="master" data-t="${esc(t.id)}" data-k="${k}" title="已经懂了，移出错题本">移出</button></div>`;
     }).join('');
     return `<div class="card mk-test">
@@ -1336,7 +1341,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     toast('读不了做题记录：' + e.message, 6000);
   }
   await loading;
+  await EXAM.initStudy?.();
   if (!EXAM.levels[REC.prefs.level]) REC.prefs.level = EXAM.defaultLevel;
   if (ACTIVE && !TESTS[ACTIVE.testId]) ACTIVE = null;
-  go('home');
+  if (!EXAM.study?.restore()) go('home');
 });

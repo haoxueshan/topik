@@ -1,0 +1,231 @@
+:root {
+  --bg:#F1F5FB; --panel:#fff; --accent:#306FD4; --accent-2:#2058af;
+  --ink:#162943; --ink2:#51647e; --ink3:#677b97; --line:#dfe7f2; --line2:#cedaeb;
+  --accent-weak:#e8f1ff; --ok:#138050; --ng:#c22f40;
+  --shadow:0 4px 16px #1a477909;
+}
+button,select,input,summary {touch-action:manipulation}
+button:disabled {cursor:default}
+:where(.lesson,.site,.dashboard,.star-row) button:not(.btn) {border:0;background:transparent;padding:0}
+.wrap {width:min(1080px,92%);margin:auto}
+.line,.site button,.wordmark,.continue span,.lesson button,.caption b {display:flex;align-items:center;gap:9px}
+.site,.lesson header,.lesson footer {background:white;border-bottom:1px solid var(--line)}
+.site>.line {height:76px;justify-content:space-between}
+.wordmark {font:bold 23px "Segoe UI",sans-serif;letter-spacing:.3px}
+.wordmark b {background:var(--accent);color:white;border-radius:12px;font:700 25px/41px "Malgun Gothic",sans-serif;text-align:center;width:41px}
+.wordmark span {font-size:18px;color:var(--ink2);font-weight:500}
+.site nav {gap:32px}
+.site button {min-height:44px;color:var(--ink2);font-weight:600}
+.site button:hover,.sheet-mode:hover,.star-row button:hover {color:var(--accent)}
+.site em {background:var(--accent-weak);border-radius:20px;padding:1px 7px;font-style:normal;color:var(--accent)}
+.dashboard {padding:34px 0}
+.heading,.section-name,.continue,.star-row,.writing .line,.caption,#notes .line,.orig {justify-content:space-between}
+.dashboard h1,.dashboard h2,.dashboard p,.lesson h3 {margin:0}
+.dashboard h1 {font-size:26px;letter-spacing:1px}
+.dashboard .levels {background:#e1eaf7;padding:4px}
+.dashboard .levels button {padding:8px 21px}
+.dashboard .levels button.on {background:white}
+.rounds {display:grid;grid-template-columns:repeat(10,1fr);gap:10px;margin:18px 0 36px}
+.rounds button,.subjects,.continue,.recent,.exercise,#notes>*,.grades {
+  background:white;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)
+}
+.rounds button {padding:14px 0 11px;border-radius:12px;font-size:16px}
+.rounds small {display:block;color:var(--ink3);margin-top:2px;font:14px/1.6 "Segoe UI",sans-serif}
+.rounds button:hover {border-color:var(--accent)}
+.rounds button[aria-pressed=true] {background:var(--accent);color:white;border-color:var(--accent);box-shadow:0 5px 13px #306fd435}
+.rounds button[aria-pressed=true] small {color:white}
+.section-name {margin:0 0 15px}
+.section-name h2 {font-size:21px}
+.section-name h2 span {color:var(--ink3)}
+.section-name>span,.count,.dashboard footer,.sheet-mode,.writing p,#saved {color:var(--ink3)}
+.practice-grid {display:grid;grid-template-columns:1.8fr 1fr;gap:22px}
+.subjects {display:grid;padding:0 26px}
+.subject {--tone:#306fd4;display:flex;align-items:center;gap:22px;min-height:112px}
+.subject+.subject {border-top:1px solid var(--line)}
+.subject.R {--tone:#138777}
+.subject.W {--tone:#8159ce}
+.subject button:first-child {flex:1;display:flex;align-items:center;text-align:left;gap:21px;min-height:96px}
+.subject button:first-child:hover {color:var(--tone)}
+.subject button>svg {color:var(--tone)}
+.symbol {width:58px;height:58px;display:grid;place-items:center;border-radius:17px;color:var(--tone);background:#e9f2ff}
+.R .symbol {background:#e2f6f2}
+.W .symbol {background:#f0ebfe}
+.symbol svg {height:30px;width:30px}
+.subject .grow {flex:1}
+.subject strong {font-size:18px}
+.subject small {font-size:14px;margin-left:6px;font-weight:400;color:var(--ink3)}
+.meter {background:#eaf0f8;border-radius:6px;display:block;height:5px;overflow:hidden;margin-top:12px}
+.meter i {background:var(--tone,var(--accent));display:block;height:100%}
+.sheet-mode {border-left:1px solid var(--line)!important;padding:10px 0 10px 20px!important;font-size:13px}
+.mock {background:linear-gradient(125deg,#245fc5,#3679dc 65%,#508ef1);color:white;border-radius:16px;position:relative;overflow:hidden;padding:32px 26px 25px;display:flex;flex-direction:column;justify-content:center;font-size:13px}
+.mock h2 {font-size:22px;position:relative}
+.mock p {margin:6px 0 auto;color:#e3eeff;font-size:15px}
+.mock-info {margin:50px 0 4px;font-size:15px}
+.mock-info b {font:600 27px "Segoe UI",sans-serif}
+.mock button {display:flex;align-items:center;justify-content:center;gap:10px;margin-top:25px;border-radius:10px;height:50px;color:var(--accent-2);font-size:16px;font-weight:700;background:white!important}
+.mock button:hover {opacity:.92}
+.illustration {position:absolute;right:0;top:35px;width:44%;pointer-events:none}
+.illustration i {position:absolute;font:bold 22px "Malgun Gothic";opacity:.32;transform:rotate(-20deg);top:5%}
+.illustration i+i {right:10%;top:-10%;transform:rotate(20deg)}
+.grades,.continue,.recent {margin-top:18px;padding:18px 26px}
+.grades {display:flex;align-items:center;gap:6%;color:var(--ink2)}
+.grades span b {color:var(--ink);margin-left:6px}
+.continue {background:#e3efff;color:var(--accent-2)}
+.dashboard footer {font-size:12px;margin:28px 0;text-align:center}
+.star-row {border-bottom:1px solid var(--line);padding:14px 0}
+.star-row button {text-align:left;min-height:44px}
+.star-row button+button {color:var(--ink3);white-space:nowrap}
+
+.lesson {font-size:16px;padding:88px 0 calc(105px + env(safe-area-inset-bottom))}
+.lesson header,.lesson footer {position:fixed;left:0;right:0;z-index:5}
+.lesson header {top:0}
+.lesson header>.line {min-height:64px;gap:20px}
+.lesson .meter {margin:0;height:3px}
+.lesson header strong {flex:1;font-size:18px}
+.lesson .num {color:var(--ink2);white-space:nowrap}
+.lesson footer {bottom:0;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.lesson footer .wrap {max-width:850px;height:76px;gap:18px}
+.lesson button,.lesson select {justify-content:center;min-height:42px}
+.lesson .btn {height:44px}
+.lesson footer .btn {width:160px}
+.lesson footer button:first-child {margin-right:auto}
+.lesson footer button:last-child {margin-left:auto}
+.lesson button[aria-pressed=true],#notes button,#original,#retry,#pair {color:var(--accent)}
+#favorite[aria-pressed=true] svg {fill:#ffbf42;stroke:#bd8112}
+.lesson button:disabled:not([data-pick]) {opacity:.5}
+.lesson main {width:min(860px,94%);margin:auto}
+.exercise,#notes>* {padding:18px 32px 24px}
+.caption {margin-bottom:10px}
+.caption svg {color:var(--accent)}
+#original,#retry,#notes button {font-size:14px}
+#player:not(:empty) {padding:12px 18px 6px;background:#f0f6ff;border-radius:12px;margin:4px 0 12px}
+.audio-main {gap:14px;color:var(--ink2);font-variant-numeric:tabular-nums;font-size:14px}
+.audio-main .play {width:44px;height:44px;background:var(--accent)}
+.audio-main input {flex:1;min-width:0;height:30px}
+.audio-tools {justify-content:center;gap:26px;font-size:14px;color:var(--ink2)}
+.audio-tools select {border:0;background:transparent;font:inherit;color:var(--accent);font-weight:bold}
+#pair {margin:auto;font-size:14px}
+.crop,.crop canvas,.crop img {width:100%;display:block}
+.crop {color:var(--ink3);cursor:zoom-in;margin:auto;max-width:750px}
+.crop canvas {height:auto}
+.magnify,.original,.scroll-table,.sec-card {overflow:auto}
+.magnify img {max-width:none}
+.original img {display:block;width:100%;cursor:zoom-in}
+.original img.large {width:auto;cursor:zoom-out}
+.orig {position:sticky;top:-1px;background:white;padding:4px 0}
+.options {display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding-top:18px}
+.options button,.answer-grid button {border:1px solid #bfd3f2!important;color:var(--accent);background:#f6faff!important;height:54px;font-size:26px;border-radius:12px;font-family:"Segoe UI Symbol","Malgun Gothic",sans-serif}
+.options button:enabled:active,.answer-grid .here {outline:2px solid var(--accent);outline-offset:1px}
+@media(hover:hover){.options button:enabled:hover {background:var(--accent-weak)!important}}
+.options button:disabled {opacity:1}
+.yes,.right {color:var(--ok)!important}
+.no,.wrong {color:var(--ng)!important}
+button.yes {background:#e2f6ec!important;border-color:#36b67e!important}
+button.no {background:#ffebee!important;border-color:#e35b6d!important}
+.verdict {flex-wrap:wrap;gap:8px 16px;margin-top:15px;font-size:15px}
+.verdict {scroll-margin-bottom:100px}
+#retry {margin-left:auto}
+.answer-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(45px,1fr));gap:8px}
+.answer-grid button {font-size:15px;height:44px}
+#notes>* {margin-top:18px;overflow-wrap:anywhere;line-height:1.85}
+#notes summary {font-weight:bold;cursor:pointer;padding:6px 0}
+#notes .content h3 {margin-top:22px;color:var(--accent-2)}
+#notes p {margin:7px 0}
+#notes table {border-collapse:collapse;width:100%;font-size:15px}
+#notes th,#notes td {min-width:92px;padding:8px;border:1px solid var(--line);text-align:left}
+#notes th,.translation {background:var(--bg)}
+.translation {padding:12px 20px;border-radius:10px}
+.writing textarea {font:17px/1.8 "Malgun Gothic",sans-serif;resize:vertical;width:100%;padding:12px;border:1px solid var(--line2);border-radius:10px;margin-top:10px}
+.writing .line,.writing p {font-size:14px;margin:12px 0 0}
+.mk-row,.page-top,.resume,.result-acts {flex-wrap:wrap}
+.sess {height:100dvh}
+@media(max-width:950px) {
+  .practice-grid {grid-template-columns:1.6fr 1fr;gap:15px}
+  .subjects {padding:0 16px}
+  .subject,.subject button:first-child {gap:12px}
+  .subject .sheet-mode {padding-left:12px!important}
+  .mock {padding:24px 18px}
+  .illustration {width:40%;top:60px}
+  .rounds {gap:6px}
+  .rounds button {font-size:14px}
+  .sess-body.has-open {grid-template-columns:minmax(0,1fr) 46%}
+}
+@media(max-width:760px) {
+  .site>.line {flex-direction:column;height:auto;padding:14px 0 3px}
+  .site nav {gap:20px;justify-content:space-between;width:100%}
+  .site nav button {gap:4px;font-size:13px}
+  .site nav svg {width:17px}
+  .wordmark {font-size:20px}
+  .wordmark b {font-size:22px;width:35px;line-height:35px}
+  .dashboard {padding:18px 0}
+  .dashboard h1 {font-size:21px}
+  .dashboard .levels button {padding:7px 12px}
+  .rounds {grid-template-columns:repeat(5,1fr);margin:14px 0 22px}
+  .rounds button {padding:8px 0 5px;font-size:13px}
+  .rounds small {font-size:12px}
+  .section-name h2 {font-size:18px}
+  .practice-grid {grid-template-columns:1fr}
+  .subject,.subject button:first-child {min-height:82px;gap:10px}
+  .symbol {width:43px;height:43px;border-radius:12px}
+  .symbol svg {width:24px}
+  .subject strong {font-size:16px}
+  .subject small {font-size:12px}
+  .subject button>svg {display:none}
+  .count,.sheet-mode {font-size:12px}
+  .mock-info {margin-top:20px}
+  .illustration {width:135px;top:16px}
+  .grades,.continue {flex-wrap:wrap;padding:16px;gap:12px;font-size:13px}
+  .grades>b {width:100%}
+  .grades span b {margin:0}
+  .lesson {padding-top:78px;font-size:15px}
+  .lesson .wrap {width:95%}
+  .lesson header>.line {gap:9px}
+  .lesson header strong {font-size:14px}
+  .lesson .num {font-size:13px}
+  .lesson footer .wrap {height:65px;gap:8px}
+  .lesson footer .btn {width:24%}
+  .lesson button.btn,.sess-top .btn {padding:0 8px}
+  .lesson footer button:not(.btn) {flex-direction:column;gap:1px;font-size:12px;min-width:47px}
+  .exercise,#notes>* {padding:10px 12px 16px}
+  #player:not(:empty) {padding:8px 10px 2px}
+  .audio-tools,.audio-main {gap:8px;font-size:13px;justify-content:space-between}
+  .audio-tools svg {width:17px}
+  .audio-main .play {width:40px;height:40px}
+  .options {gap:8px;padding-top:10px}
+  .options button {height:48px}
+  .verdict {font-size:13px;gap:4px 10px}
+  .dlg {padding:12px}
+  .orig {font-size:12px;gap:1px}
+  .orig button {padding:0 6px}
+  .sess-body,.sess-body.has-open {grid-template-columns:1fr;grid-template-rows:42% minmax(0,1fr)}
+  .sess-top {gap:4px;padding:0 5px}
+  .sess-title b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+  .timer {min-width:60px;font-size:15px}
+  .sess-prog:not(label),.sheet-help,.audio-note {display:none}
+  .sheet {min-width:0;grid-template-rows:auto minmax(0,1fr)}
+  .audio-box {padding:6px;overflow:auto}
+  .audio-box .row {gap:4px;flex-wrap:wrap}
+  .sheet-scroll {padding:4px 8px}
+  .grp-items {grid-template-columns:1fr}
+  .page {padding:14px}
+  .mk-row {gap:6px}
+  .mk-row .grow {min-width:50%}
+}
+@media(max-width:380px) {
+  .subject small,.audio-tools svg {display:none}
+  .site nav {gap:2px}
+  .subject,.subject button:first-child {gap:6px}
+}
+@media(min-width:761px) and (orientation:landscape) {
+  .lesson {padding-top:76px}
+  .lesson header>.line {min-height:58px}
+  .lesson footer .wrap {height:64px}
+  .exercise {padding-block:8px 16px}
+  .caption {margin-bottom:4px}
+  #player:not(:empty) {display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;padding:8px 12px;margin-bottom:6px}
+  .audio-main {flex:1;min-width:245px}
+  .audio-tools {gap:14px}
+  #pair {width:100%}
+  #player:not(:empty)+#paper-art canvas {width:auto;max-width:100%;max-height:max(330px,calc(100dvh - 370px));margin:auto}
+  .options {padding-top:8px}
+}
