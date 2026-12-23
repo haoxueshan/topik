@@ -141,6 +141,43 @@ button.no {background:#ffebee!important;border-color:#e35b6d!important}
 #notes th,#notes td {min-width:92px;padding:8px;border:1px solid var(--line);text-align:left}
 #notes th,.translation {background:var(--bg)}
 .translation {padding:12px 20px;border-radius:10px}
+#notes .lesson-actions {display:flex;justify-content:flex-end;gap:20px;border-top:1px solid var(--line)}
+#notes .lesson-actions + h3 {margin:0 0 8px}
+#notes .words {table-layout:fixed}
+#notes .words th,#notes .words td {min-width:0}
+#notes .words>thead th:nth-child(3) {width:13%}
+#notes .words>thead th:last-child {width:26%}
+#notes .word-row td:first-child,#notes .word-row td:nth-child(2),#notes .word-row td:last-child {word-break:keep-all}
+#notes .word-row {cursor:pointer}
+#notes .word-row button {color:var(--accent-2);font-weight:bold;font-size:inherit;text-align:left;justify-content:flex-start;gap:6px;width:100%}
+#notes .word-row button::before {content:"";width:6px;height:6px;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+#notes .word-row button[aria-expanded=true]::before {transform:rotate(45deg)}
+#notes .word-row td {padding-block:4px}
+#notes .grammar {border-bottom:1px solid var(--line)}
+#notes .grammar summary {padding:12px 0;font-weight:400}
+#notes .grammar summary::marker,#notes .grammar strong,#notes .grammar small {color:var(--accent-2)}
+#notes .quotation,#notes .gloss {display:block}
+#notes .quotation {margin-top:4px}
+#notes .grammar small {margin-right:6px}
+#notes .grammar mark {color:var(--accent-2);background:var(--accent-weak);font-weight:bold}
+#notes .gloss {color:var(--ink2);font-size:15px}
+#notes .point-detail {background:#f6f9ff;padding:12px 16px;font-size:15px;white-space:pre-line}
+#notes .point-detail b,#notes .point-detail h4 {display:block;margin:12px 0 4px;color:var(--accent-2)}
+#notes .point-detail > :first-child,#notes .point-detail > p:first-child b {margin-top:0}
+#notes .point-detail table {background:white;table-layout:fixed;white-space:normal}
+#notes .point-detail th,#notes .point-detail td {min-width:0;padding:6px}
+#notes .point-detail th:nth-child(3) {width:42%}
+@media(max-width:600px) {
+  #notes .words,#notes .point-detail table {font-size:14px;line-height:1.6}
+  #notes .words th,#notes .words td {padding:6px 4px}
+  #notes .words>thead th {font-size:13px}
+  #notes .words>thead th:first-child {width:25%}
+  #notes .words>thead th:nth-child(3) {width:14%}
+  #notes .words>thead th:last-child {width:24%}
+  #notes .words .point-detail,#notes .grammar .point-detail {padding:10px 8px}
+  #notes .word-row button {display:block}
+  #notes .word-row button::before {display:inline-block;margin-right:5px;vertical-align:3px}
+}
 .writing textarea {font:17px/1.8 "Malgun Gothic",sans-serif;resize:vertical;width:100%;padding:12px;border:1px solid var(--line2);border-radius:10px;margin-top:10px}
 .writing .line,.writing p {font-size:14px;margin:12px 0 0}
 .mk-row,.page-top,.resume,.result-acts {flex-wrap:wrap}

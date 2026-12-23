@@ -54,7 +54,7 @@ def run(temp):
                 if not thread.is_alive():
                     raise RuntimeError("Test server failed")
                 time.sleep(.05)
-            cmd = [chrome, "--headless", "--mute-audio", "--no-first-run",
+            cmd = [chrome, "--headless", "--mute-audio", "--disable-audio-output", "--no-first-run",
                    f"--user-data-dir={temp / 'profile'}", "--window-size=1200,900",
                    "--autoplay-policy=no-user-gesture-required", f"http://127.0.0.1:{port}/check"]
             with subprocess.Popen(cmd, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as proc:

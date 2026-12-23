@@ -18,6 +18,54 @@ async function reload(done) {
  win().location.reload();
  await wait(()=>d!==win().document && done());
 }
+async function checkLesson() {
+ const original=win().fetch;
+ const words=[['고르시면','고르다','动词','挑选','상자를 고르다'],['소포로','소포','名词','邮包','소포를 부치다']];
+ const grammar=[['V-(으)시면 되다','您只要……就行','原文','이쪽에서 고르시면 돼요.','고르시면 돼요','您在这边选就行。']];
+ const example={examples:[['선물을 골랐어요.','选好了礼物。']],change:'고르다 → 고르 + 시 + 면 → 고르시면'};
+ const detail={rules:[['无收音','-시면 되다','가다 → 가시면 돼요']],parts:'시 表敬意',usage:'给顾客说明步骤',
+   examples:[['여기 앉으시면 돼요.','您坐这里就行。']],compare:[['-(으)면 되다','只要……就行','充分条件'],['-아/어야 하다','必须……','必要条件']]};
+ let calls=0, fail=false, release;
+ win().fetch=async(url,opts)=>{
+  if(url!=='/api/explain')return original.call(win(),url,opts);
+  const req=JSON.parse(opts.body);
+  const ok=data=>new Response(JSON.stringify(data));
+  if(fail)return new Response('<html>Bad gateway</html>',{status:502});
+  if(!req.detail) return ok({notes:{words,grammar},details:{'word:1':example}});
+  calls++;
+  if(calls===2)return new Response('');
+  if(calls===4)return new Promise(resolve=>{release=()=>resolve(ok({detail:example}))});
+  return ok({detail:req.detail.kind==='word'?{...example,antonym:'<img src=x onerror=alert(1)>'}:detail});
+ };
+ try {
+  click('#notes article button');
+  await wait(()=>find('.word-row'));
+  check(all('.words thead th').length===5 && !find('.grammar').open && !calls,'two layers, no eager detail');
+  check(find('.grammar mark').textContent==='고르시면 돼요','original grammar highlighted');
+  click('.word-row button');
+  await wait(()=>find('.point-detail').textContent.includes('선물'));
+  click('.word-row button');click('.word-row button');
+  check(calls===1 && !find('.point-detail img') && find('.point-detail').textContent.includes('<img'),'repeat and escaped AI text');
+  click('.lesson-actions button');
+  await wait(()=>find('.grammar .wrong'));
+  check(calls===2 && find('.word-row:nth-of-type(3) button').getAttribute('aria-expanded')==='true'
+    && find('.point-detail').textContent.includes('选好了'),'cached expansion and isolated non-JSON error');
+  click('.grammar button');await wait(()=>find('.grammar table'));
+  check(all('.grammar table').length===2 && find('.grammar .point-detail .gloss').textContent==='您坐这里就行。','retry, rules, contrast and bilingual example');
+  fit('expanded lesson');
+  click('.lesson-actions button:last-child');
+  check(!find('.grammar').open && !find('.word-row button[aria-expanded=true]'),'collapse all');
+  click('.grammar summary');await sleep(80);
+  fail=true;
+  click('#notes article button');await wait(()=>find('.content .wrong'));
+  check(calls===3 && find('.grammar table') && find('.content .wrong').textContent.includes('有效数据'),'HTML proxy failure retains interactive notes');
+  fail=false;
+  click('#notes article button');await wait(()=>!find('.grammar table') && find('.word-row'));
+  click('.word-row button');await wait(()=>release);
+  click('#retry');release();await sleep(60);
+  check(!find('#notes article') && !find('.verdict'),'late detail ignored after retry');
+ } finally {win().fetch=original;}
+}
 async function run(){
  await wait(()=>find('.dashboard'));
  check(all('[data-round]').length===10 && find('.levels .on').innerText==='TOPIK II','papers, level');
@@ -43,7 +91,7 @@ async function run(){
  click('#notes article button');await wait(()=>find('.content .wrong'));
  check(find('.yes')&&find('.content table'),'failed generation preserves grading and previous lesson');
  check(find('.translation').innerText.length>12,'transcript + translation without API');fit('graded');
- click('#retry');click('[data-pick="4"]');
+ await checkLesson();click('[data-pick="4"]');
  check(find('[data-pick="4"].no')&&find('[data-pick="2"].yes'),'wrong and correct shown');
  click('#favorite');await wait(()=>find('#favorite').ariaPressed==='true');
  click('#next');check(win().location.hash==='#102-II-L-2','next');

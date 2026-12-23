@@ -13,7 +13,23 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 import server
-from ai_service import KEYS, complete
+from ai_service import KEYS, complete, parse_lesson, stem_info
+
+
+BASE = {
+    "words": [["고르시면", "고르다", "动词", "挑选", "상자를 고르다"]],
+    "grammar": [["V-(으)시면 되다", "您只要……就行", "原文", "이쪽에서 고르시면 돼요.", "고르시면 돼요", "您在这边选就行。"]],
+}
+RAW = {
+    "source": "이쪽에서 고르시면 돼요.",
+    "words": BASE["words"],
+    "grammar": [["原文", "이쪽에서 【고르시면 돼요】.", "V-(으)시면 되다", "您只要……就行", "您在这边选就行。"]]
+}
+WORD = {"change": "错误变形", "examples": [["선물을 골랐어요.", "选好了礼物。"]]}
+GRAMMAR = {"rules": [["无收音", "-시면 되다", "가다 → 가시면 돼요"]], "change": "고르다 → 고르시면 돼요",
+           "parts": "시 表敬意", "usage": "给顾客说明步骤", "examples": [["여기 앉으시면 돼요.", "您坐这里就行。"]]}
+AREAS = [{"doc": "paper1", "page": 4, "top": 218, "bottom": 910},
+         {"doc": "script", "page": 0, "top": 265, "bottom": 1754}]
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -23,8 +39,7 @@ class Provider(BaseHTTPRequestHandler):
         assert self.path == "/v1/chat/completions"
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.calls.append(body)
-        content = ("## 重点词汇\n소포：包裹\n## 核心语法\n-고 싶다：想做某事"
-                   if "## 重点词汇" in body["messages"][0]["content"] else "test-only")
+        content = json.dumps(RAW) if '"words"' in body["messages"][0]["content"] else "test-only"
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -126,20 +141,27 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.read("favorites"),["102-II-L-1"])
         self.assertEqual(server.read("explanations/102-II-L-1"),{"text":"saved"})
 
-    def test_short_explanation_settings(self):
-        with patch.dict(os.environ, AI_API_KEY="test", AI_MODEL="qwen3.8-max",
+    def test_explanation_settings(self):
+        with patch.dict(os.environ, AI_API_KEY="test", AI_MODEL="qwen4-35b-a3b",
                         AI_BASE_URL="https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1",
-                        AI_MAX_TOKENS="8192"), patch("openai.OpenAI") as sdk:
+                        AI_MAX_TOKENS="8192", AI_THINKING_BUDGET="512"), patch("openai.OpenAI") as sdk:
             create = sdk.return_value.__enter__.return_value.chat.completions.create
-            complete("test", [], writing=False)
+            for kind, budget in (("base",3000), ("word",800), ("grammar",1500), ("writing",8192)):
+                complete("test", [], kind=kind)
+                self.assertEqual(create.call_args.kwargs["max_tokens"], budget)
+                if kind == "writing":
+                    self.assertNotIn("extra_body", create.call_args.kwargs)
+                else:
+                    opts = create.call_args.kwargs
+                    self.assertTrue(opts["extra_body"]["enable_thinking"])
+                    self.assertLess(opts["extra_body"]["thinking_budget"], budget)
+                    self.assertEqual(opts["response_format"], {"type":"json_object"})
+            os.environ["AI_THINKING_BUDGET"] = "0"
+            complete("test", [], kind="base")
             self.assertEqual(create.call_args.kwargs["extra_body"], {"enable_thinking": False})
-            self.assertEqual(create.call_args.kwargs["max_tokens"], 1200)
-            complete("test", [], writing=True)
-            self.assertNotIn("extra_body", create.call_args.kwargs)
-            self.assertEqual(create.call_args.kwargs["max_tokens"], 8192)
-            os.environ.update(AI_MAX_TOKENS="800", AI_BASE_URL="https://example.org/v1")
-            complete("test", [], writing=False)
-            self.assertEqual(create.call_args.kwargs["max_tokens"], 800)
+            os.environ.update(AI_MAX_TOKENS="500", AI_BASE_URL="https://example.org/v1")
+            complete("test", [], kind="base")
+            self.assertEqual(create.call_args.kwargs["max_tokens"], 500)
             self.assertNotIn("extra_body", create.call_args.kwargs)
 
     def test_existing_notes(self):
@@ -161,10 +183,88 @@ class ServerTests(unittest.TestCase):
         server.write(name, old)
         result = self.client.post("/api/explain", json={"key":"102-II-L-1", "cacheOnly":True}).json()
         self.assertTrue(result["cached"])
-        self.assertEqual(result["text"].count("| 단어"), 8)
-        self.assertEqual(result["text"].count("原文作用"), 4)
+        self.assertEqual(result["text"].count("| 단어"), 10)
+        self.assertEqual(result["text"].count("原文作用"), 5)
         self.assertNotIn("指令", result["text"])
         self.assertEqual(server.read(name), old)
+
+    def test_point_details(self):
+        req = {"key": "102-II-L-1", "areas": AREAS}
+        def ask(kind=None, **kw):
+            if kind:
+                kw["detail"] = {"kind": kind, "row": BASE["words" if kind=="word" else "grammar"][0]}
+            return self.client.post("/api/explain", json={**req, **kw})
+        with patch.dict(os.environ, AI_API_KEY="test", AI_MODEL="test"), patch("ai_service.complete") as model:
+            model.side_effect = [json.dumps(RAW), json.dumps(WORD), "bad", json.dumps(GRAMMAR), "请检查原卷"]
+            self.assertEqual(ask().json()["notes"], BASE)
+            word = ask("word").json()["detail"]
+            self.assertIn("고르 + 시", word["change"])
+            self.assertIn("골랐어요", word["irregular"])
+            self.assertTrue(ask("word").json()["cached"])
+            self.assertEqual(ask("grammar").status_code, 502)
+            self.assertEqual(ask(cacheOnly=True).json()["details"], {"word:0": word})
+            grammar = ask("grammar").json()["detail"]
+            self.assertIn("만드시면", grammar["rules"][2][2])
+            self.assertEqual(ask(refresh=True).status_code, 502)
+            self.assertEqual(ask(cacheOnly=True).json()["details"], {"word:0": word, "grammar:0": grammar})
+            self.assertEqual(ask(detail={"kind":"word","row":["x"]*5}).status_code, 409)
+            self.assertEqual(ask(detail={"kind":"other","row":[]}).status_code, 400)
+            self.assertEqual(model.call_count, 5)
+            self.assertEqual([c.kwargs["kind"] for c in model.call_args_list], ["base","word","grammar","grammar","base"])
+            self.assertIn("고르시면", model.call_args_list[1].args[1][0]["text"])
+            os.environ["AI_CACHE_ENABLED"] = "false"
+            self.assertIsNone(ask(cacheOnly=True).json()["text"])
+            model.side_effect = [json.dumps(WORD)]
+            self.assertFalse(ask("word").json()["cached"])
+
+    def test_corruption_and_legacy(self):
+        name = "explanations/102-II-L-1"
+        req = {"key":"102-II-L-1", "areas":AREAS}
+        server.write(name, {"answer":2, "text":"## 核心语法\n고 싶다\n## 解题技巧\n不显示"})
+        self.assertEqual(self.client.post("/api/explain", json=req).json()["text"], "## 核心语法\n고 싶다")
+        (server.DATA / (name+".json")).write_text("{broken", "utf8")
+        with patch.dict(os.environ, AI_API_KEY="test", AI_MODEL="test"), patch("ai_service.complete") as model:
+            model.return_value = json.dumps({**RAW, "words": BASE["words"] * 2})
+            self.assertEqual(self.client.post("/api/explain", json=req).json()["notes"], BASE)
+            saved = server.read(name)
+            server.write(name, {**saved, "details": {"word:0": {}, "grammar:0": GRAMMAR}})
+            self.assertEqual(self.client.post("/api/explain", json=req).json()["details"], {"grammar:0": GRAMMAR})
+            server.write(name, {"answer":2, "notes":{"grammar":[None]}})
+            self.assertFalse(self.client.post("/api/explain", json=req).json()["cached"])
+            model.side_effect = RuntimeError("sensitive provider error")
+            result = self.client.post("/api/explain", json={**req,"refresh":True})
+            self.assertEqual(result.status_code, 502)
+            self.assertNotIn("sensitive", result.text)
+            self.assertEqual(server.read(name), saved)
+
+    def test_reading_grammar_options(self):
+        req = {"key":"102-II-R-1", "areas":[{"doc":"paper2","page":4,"top":262,"bottom":524}]}
+        grammar = [["选项"+n,"【"+quote+"】",name,meaning,meaning] for n,name,quote,meaning in [
+            ("①","V-(으)ㄴ 지","온 지","来了以后经过……"), ("②","V-(으)ㄹ 때","올 때","来时"),
+            ("③","V/A-거나","오거나","来或……"), ("④","V-다가","오다가","来的途中")]]
+        source = "이 동네로 이사를 ( ) 일 년이 됐다. ① 온 지 ② 올 때 ③ 오거나 ④ 오다가"
+        with patch.dict(os.environ, AI_API_KEY="test", AI_MODEL="test"), patch("ai_service.complete") as model:
+            for bad in (grammar[:3], [["选项①","【왔을 때】",*grammar[0][2:]], *grammar[1:]]):
+                model.return_value = json.dumps({"source":source, "words":[],"grammar":bad})
+                self.assertEqual(self.client.post("/api/explain", json=req).status_code, 502)
+            model.return_value = json.dumps({"source":source,"words":[],"grammar":grammar})
+            result = self.client.post("/api/explain", json=req).json()
+            self.assertEqual([g[4] for g in result["notes"]["grammar"]], ["온 지","올 때","오거나","오다가"])
+            self.assertIn("四个选项",model.call_args.args[0])
+
+    def test_grounded_korean(self):
+        self.assertIn("无收音",stem_info("고르다"))
+        self.assertIn("有收音ㄹ",stem_info("만들다"))
+        self.assertIn("有收音ㄱ",stem_info("먹다"))
+        for source, form, lemma, target, label in [
+            ("퇴직금 체불이 빈번히 발생해 왔다.", "발생해", "발생하다", "발생해 왔다","V-아/어 오다"),
+            ("번호를 바로 해지함으로써 도용 가능성도 미연에 방지할 수 있을 것으로 기대됩니다.",
+             "해지함으로써", "해지하다", "해지함으로써", "V-(으)ㅁ으로써")]:
+            raw = {"source":source, "words":[[lemma,lemma,"动词","测试","문맥"], *BASE["words"]],
+                   "grammar":[["原文", "【"+target+"】",label,"测试","译文"], *RAW["grammar"]]}
+            notes = parse_lesson(json.dumps(raw), "base", False)
+            self.assertEqual([w[0] for w in notes["words"]], [form])
+            self.assertEqual([g[4] for g in notes["grammar"]], [target])
 
     def test_ai(self):
         provider=HTTPServer(("127.0.0.1",0),Provider)
@@ -172,22 +272,21 @@ class ServerTests(unittest.TestCase):
         self.addCleanup(provider.shutdown)
         threading.Thread(target=provider.serve_forever,daemon=True).start()
         Provider.calls.clear()
-        request={"key":"102-II-L-1","areas":[{"doc":"paper1","page":4,"top":218,"bottom":910},
-                                           {"doc":"script","page":0,"top":262,"bottom":1754}]}
+        request={"key":"102-II-L-1", "areas":AREAS}
         def ask(**kwargs):
             return self.client.post("/api/explain",json={**request,**kwargs})
         self.assertEqual(ask().status_code,503)
         with patch.dict(os.environ,AI_API_KEY="test",AI_MODEL="test",AI_BASE_URL=f"http://127.0.0.1:{provider.server_port}/v1",AI_MAX_TOKENS="8192"):
             generated = ask().json()
             self.assertFalse(generated["cached"])
-            self.assertEqual(generated["text"],"## 重点词汇\n소포：包裹\n\n## 核心语法\n-고 싶다：想做某事")
+            self.assertEqual(generated["notes"],BASE)
+            self.assertIn("原文形式",generated["text"])
             self.assertTrue(ask().json()["cached"])
             self.assertEqual(len(Provider.calls),1)
-            self.assertEqual(Provider.calls[0]["max_tokens"],1200)
+            self.assertEqual(Provider.calls[0]["max_tokens"],3000)
             prompt = Provider.calls[0]["messages"][0]["content"]
-            self.assertIn("6–8 个", prompt)
-            self.assertIn("3–4 个", prompt)
-            self.assertEqual([s for s in prompt.splitlines() if s.startswith("## ")],["## 重点词汇","## 核心语法"])
+            self.assertIn("无固定数量",prompt)
+            self.assertIn("语法不限数量",prompt)
             self.assertNotIn("enable_thinking",Provider.calls[0])
             content=Provider.calls[0]["messages"][1]["content"]
             self.assertIn("②",content[0]["text"])
