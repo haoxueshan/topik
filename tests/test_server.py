@@ -17,6 +17,7 @@ from ai_service import KEYS, complete, parse_lesson, stem_info
 
 
 BASE = {
+    "wordOrigins":[{"type":"unknown","original":None,"language":None,"status":"unknown"}],
     "words": [["고르시면", "고르다", "动词", "挑选", "상자를 고르다"]],
     "grammar": [["V-(으)시면 되다", "您只要……就行", "原文", "이쪽에서 고르시면 돼요.", "고르시면 돼요", "您在这边选就行。"]],
 }
@@ -113,8 +114,7 @@ class ServerTests(unittest.TestCase):
     def test_storage(self):
         for path in ["/api/records","/api/active"]:
             for obj in [{"testId":"102-II","answers":{"W:53":"한글"}},None]:
-                self.assertTrue(self.client.post(path,content=json.dumps(obj)).json()["ok"])
-                self.assertEqual(self.client.get(path).json(),obj)
+                self.assertEqual(self.client.post(path,content=json.dumps(obj)).status_code,409)
         def change(n):
             key=f"102-II-L-{n}"
             server.update("favorites",{"key":key,"on":True})
@@ -133,8 +133,8 @@ class ServerTests(unittest.TestCase):
             {"id": "other", "mode": "practice", "testId": "96-II"},
         ]
         records = {"attempts": attempts, "prefs": {"level":"II"}, "mastered": {"102-II|L:1":12}}
-        server.update("records", records)
-        server.update("active", {"testId":"102-II", "mode":"exam"})
+        server.write("records", records)
+        server.write("active", {"testId":"102-II", "mode":"exam"})
         server.update("favorites", {"key":"102-II-L-1", "on":True})
         server.write("explanations/102-II-L-1", {"text":"saved"})
         for key in ("102-II-L-1", "102-II-R-1", "102-I-L-1", "96-II-L-2"):
@@ -159,7 +159,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.read("records")["attempts"],[attempts[0],attempts[3]])
         self.client.post(path,json={"scope":"all","includeAttempts":True}).raise_for_status()
         self.assertEqual(server.read("study"),{"items":{}})
-        self.assertEqual(server.read("records"),{**records,"attempts":attempts[:1]})
+        self.assertEqual(server.read("records"),{**records,"attempts":attempts[:1],"closedIds":["practice","redo","other"]})
         self.assertEqual(server.read("active"),{"testId":"102-II","mode":"exam"})
         self.assertEqual(server.read("favorites"),["102-II-L-1"])
         self.assertEqual(server.read("explanations/102-II-L-1"),{"text":"saved"})

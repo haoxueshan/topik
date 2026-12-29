@@ -31,7 +31,7 @@ async function checkLesson() {
   const req=JSON.parse(opts.body);
   const ok=data=>new Response(JSON.stringify(data));
   if(fail)return new Response('<html>Bad gateway</html>',{status:502});
-  if(!req.detail) return ok({notes:{words,grammar},details:{'word:1':example}});
+  if(!req.detail) return ok({notes:{words,grammar,wordOrigins:[{type:'native'},{type:'sino_korean',original:'小包'}]},details:{'word:1':example}});
   requested=req.detail;
   calls++;
   if(calls===2)return new Response('');
@@ -40,21 +40,39 @@ async function checkLesson() {
  };
  try {
   click('#notes article button');
-  await wait(()=>find('.word-row'));
-  check(all('.words thead th').length===5 && !find('.grammar').open && !calls,'two layers, no eager detail');
+  await wait(()=>find('.word-row') && find('.grammar'));
+  check(all('.words thead th').length===6 && !find('.grammar').open && !calls,'two layers, no eager detail');
+  const badge=win().originBadge({type:'sino_korean',original:'環境經濟學校硏究'});
+  check(badge.includes('环境经济学校研究') && win().originBadge({type:'hybrid',original:'保護 + 하다'}).includes('保护 + 하다'),'simplify Hanja, preserve Hangul');
+  const shifted={type:'sino_korean',original:'損傷'};
+  check(win().originBadge(win().displayOrigin(shifted,'강도','强度')).includes('强度') && shifted.original==='損傷' &&
+        win().displayOrigin(shifted,'강도','强盗')===shifted,'sense-specific correction does not change cached data');
+  const detailText=win().pointExplanation('word',{examples:[['환경','环境']],originDetail:{components:[{ko:'환',original:'環',meaning:'环'}],related:[['경제','經濟','经济']]}});
+  check(detailText.includes('环') && !/[環經濟]/.test(detailText),'simplify components and related words');
+  click('[data-origin=sino_korean]');
+  check(find('.word-row').hidden && find('.word-row:nth-child(3)').innerText.includes('小包') && !calls && find('.point-detail').colSpan===6,'origin filter preserves indexes without AI');
+  click('[data-origin=all]');
   check(find('.grammar mark').textContent==='고르시면 돼요','original grammar highlighted');
   click('.word-row button');
+  check(!calls && find('.generate-detail'),'uncached word detail waits for explicit action');
+  click('.generate-detail');
   await wait(()=>find('.point-detail').textContent.includes('선물'));
   check(requested.kind==='word' && JSON.stringify(requested.row)===JSON.stringify(words[0]),'pronunciation preserves original detail cache key');
   click('.word-row button');click('.word-row button');
   check(calls===1 && !find('.point-detail img') && find('.point-detail').textContent.includes('<img'),'repeat and escaped AI text');
   click('.lesson-actions button');
+  await wait(()=>find('.grammar .generate-detail'));
+  check(calls===1 && all('.point-detail')[1].textContent.includes('선물'),'expand all uses cache without AI');
+  click('.grammar .generate-detail');
   await wait(()=>find('.grammar .wrong'));
   check(calls===2 && find('.word-row:nth-of-type(3) button').getAttribute('aria-expanded')==='true'
     && find('.point-detail').textContent.includes('选好了'),'cached expansion and isolated non-JSON error');
   click('.grammar button');await wait(()=>find('.grammar table'));
   check(all('.grammar table').length===2 && find('.grammar .point-detail .gloss').textContent==='您坐这里就行。','retry, rules, contrast and bilingual example');
   fit('expanded lesson');
+  click('.point-detail .book-add');click('.grammar .book-add');
+  await wait(()=>all('.book-add[aria-pressed=true]').length===2);
+  check(calls===3,'bookmarked both without AI');
   click('.lesson-actions button:last-child');
   check(!find('.grammar').open && !find('.word-row button[aria-expanded=true]'),'collapse all');
   click('.grammar summary');await sleep(80);
@@ -63,10 +81,68 @@ async function checkLesson() {
   check(calls===3 && find('.grammar table') && find('.content .wrong').textContent.includes('有效数据'),'HTML proxy failure retains interactive notes');
   fail=false;
   click('#notes article button');await wait(()=>!find('.grammar table') && find('.word-row'));
-  click('.word-row button');await wait(()=>release);
+  click('.word-row button');click('.generate-detail');await wait(()=>release);
   click('#retry');release();await sleep(60);
   check(!find('#notes article') && !find('.verdict'),'late detail ignored after retry');
  } finally {win().fetch=original;}
+}
+async function checkCompactWords(){
+ const original=win().fetch, width=frame.width;
+ const panel=win().document.createElement('div');
+ const words=[['사과를','사과','名词','道歉','사과를 하다'],['건성으로','건성','名词','敷衍、漫不经心','건성으로 하다']];
+ const wordOrigins=['謝過','誕星'].map(original=>({type:'sino_korean',original,status:'ai_inferred'}));
+ let calls=0;
+ win().fetch=async(url,opts)=>{
+  if(url!=='/api/explain')return original.call(win(),url,opts);
+  calls++;
+  if(calls===1)return new Response(JSON.stringify({detail:'模型没有返回完整内容，请检查模型和输出长度。'}),{status:502});
+  return new Response(JSON.stringify({detail:{examples:[['사과를 했어요.','道歉了。']],pairs:[['사과를 받다','接受道歉']]}}));
+ };
+ try {
+  frame.width=390;
+  panel.className='lesson';panel.innerHTML='<main><section id="notes"><article class="content"></article></section></main>';
+  win().document.body.append(panel);
+  const root=win().lessonView({notes:{words,wordOrigins,grammar:[]}},{key:'52-II-R-38'});
+  panel.querySelector('article').append(root);
+  const first=root.querySelector('.word-row'),pair=first.querySelector('.word-pair');
+  check(first.offsetHeight<110 && pair.offsetHeight===0 && first.innerText.includes('谢过') &&
+      !root.innerText.includes('诞星') && root.innerText.includes('固有词'),'compact phone vocabulary with corrected sense');
+  check(win().displayOrigin(wordOrigins[1],'건성','干性')===wordOrigins[1] && wordOrigins[1].original==='誕星','other senses and original data preserved');
+  first.click();
+  check(pair.offsetHeight>0 && !root.querySelector('.word-facts') && !calls,'opening reveals the collocation without duplicated facts');
+  root.querySelector('.generate-detail').click();
+  await wait(()=>root.querySelector('.detail-error'));
+  check(root.querySelector('.word-extra .book-add') && !root.innerText.includes('模型没有返回') && calls===1,'compact error keeps bookmark and prevents automatic retries');
+  root.querySelector('.detail-error').click();
+  check(find('.dlg').innerText.includes('输出长度') && calls===1,'full error available on demand');
+  click('[data-v=ok]');
+  root.querySelector('.detail-retry').click();await wait(()=>root.querySelector('.word-more'));
+  check(!root.querySelector('.word-more').open && root.innerText.includes('道歉了。'),'examples visible before extra fields');
+  root.querySelector('.word-more summary').click();
+  check(root.innerText.includes('接受道歉') && calls===2,'expand extras without another call');
+  frame.width=820;await sleep(50);
+  check(root.querySelector('thead').offsetHeight>0 && root.querySelector('.vocab').scrollWidth<=root.querySelector('.scroll-table').clientWidth+2,'tablet keeps six visible columns');
+  const article=panel.querySelector('article'),request={key:'52-II-R-48'};
+  const result={cached:true,notes:{words,grammar:[],wordOrigins:words.map(()=>({type:'unknown'}))}};
+  article.replaceChildren(win().lessonView(result,request));
+  win().addOriginsControl(article,result,request);
+  const inferred={type:'hybrid',original:'逆說 + 하다',status:'ai_inferred'};
+  check(win().displayOrigin(inferred,'역설하다','强调、力言').original==='力說 + 하다' &&
+    win().displayOrigin(inferred,'역설하다','其他义项')===inferred,'origin correction limited to matching sense');
+  let queries=0;
+  win().fetch=async(url,opts)=>{
+    if(JSON.parse(opts.body).supplement)queries++;
+    return new Response(JSON.stringify({wordOrigins:[wordOrigins[0],{type:'native'}],added:2}));
+  };
+  const btn=article.querySelector('.supplement');
+  check(btn?.innerText.includes('2 词') && queries===0,'unknown origins allow manual AI lookup');
+  article.querySelector('.word-row').click();
+  btn.click();btn.click();
+  await wait(()=>!btn.isConnected);
+  check(queries===1 && article.innerText.includes('谢过') && article.querySelector('.word-extra .book-add') && article.querySelector('[data-origin=native]'),'one batch updates origins and filters in place');
+ }finally{
+  panel.remove();frame.width=width;win().fetch=original;
+ }
 }
 async function checkSummaryToggle() {
  const original=win().fetch, requests=[];
@@ -89,6 +165,9 @@ async function checkSummaryToggle() {
     '[한구거],[꼬치],[갑씨],[가치],[일거요],[조아요],[꼰닙],[궁물]','linked readings follow the inflected form');
   check(!find('.word-row:first-child td:nth-child(2) .reading') && [...all('.word-row td:nth-child(2) .reading')].some(el=>el.textContent==='[익따]'),
     'distinct dictionary pronunciation without duplicating identical forms');
+  click('.word-row .reading');
+  check(find('.dlg').textContent.includes('连音') && requests.length===1,'pronunciation explanation runs locally');
+  click('[data-v=ok]');
   fit('linked readings');
   click('#auto-summary');click('#auto-summary');click('#auto-summary');
   await wait(()=>find('.word-row'));
@@ -127,7 +206,58 @@ async function checkInterruptedSummary(){
   check(status().includes('连接中断') && !status().includes('Load failed')
     && requests.length===6 && panel.querySelector('.word-row')===row,
     'cache miss preserves earlier notes and reports the network failure in Chinese');
+  const preference=win().localStorage.getItem('topik.analysisMode');
+  win().localStorage.setItem('topik.analysisMode','cache');
+  try {
+    cached=notes;retry();await wait(()=>panel.querySelector('.word-row')!==row);
+    panel.querySelector('.word-row button').click();
+    check(requests.length===7 && requests[6].cacheOnly && !requests[6].refresh &&
+      !panel.querySelector('.generate-detail,.supplement'),'cache mode forbids regeneration and paid detail');
+  } finally {
+    if(preference===null)win().localStorage.removeItem('topik.analysisMode');
+    else win().localStorage.setItem('topik.analysisMode',preference);
+  }
  } finally {win().fetch=original;panel.remove();}
+}
+async function submissionFailures(){
+ click('.R [data-act=practice]');await wait(()=>find('.sess'));
+ const original=win().fetch;
+ let calls=0;
+ win().fetch=async(url,opts)=>{
+   if(url!=='/api/records')return original.call(win(),url,opts);
+   calls++;
+   if(calls===1)throw new TypeError('offline');
+   return new Response('{}',{status:500});
+ };
+ click('.bub[data-n="1"]');
+ const proto=win().Storage.prototype, set=proto.setItem;
+ proto.setItem=function(key,val){
+   if(key.startsWith('topik.submit.'))throw Error('quota');
+   return set.call(this,key,val);
+ };
+ win().submitBooklet();win().submitBooklet(true);win().submitBooklet(true);
+ await wait(()=>find('[data-v=retry]'));
+ proto.setItem=set;
+ check(find('.dlg').textContent.includes('无法保存') && !find('.dlg').textContent.includes('已保留'),'storage failure never promises persistence');
+ check(calls===1 &&find('#app').inert,'offline and duplicate timed submit locked');
+ click('[data-v=retry]');await wait(()=>calls===2 && find('[data-v=retry]'));
+ check(!find('#hero') && find('.dlg').textContent.includes('已保留'),'HTTP 500 keeps pending result');
+ const key=Object.keys(win().localStorage).find(k=>k.startsWith('topik.submit.'));
+ const id=JSON.parse(win().localStorage.getItem(key)).attempt.id;
+ await reload(()=>find('[data-v=retry]'));
+ const send=win().fetch;
+ win().fetch=async(url,opts)=>{
+   const r=await send.call(win(),url,opts);
+   if(url==='/api/records')throw Error('timeout after commit');
+   return r;
+ };
+ click('[data-v=retry]');await wait(()=>find('[data-v=retry]'));
+ win().fetch=send;
+ click('[data-v=retry]');await wait(()=>find('#hero'));
+ const records=await (await fetch('/api/records')).json();
+ check(records.attempts.length===1 && records.attempts[0].id===id && !win().localStorage.getItem(key),'reload and retry after lost acknowledgement commit once');
+ click('[data-act=home]');click('[data-act=history]');click('[data-act=del-attempt]');click('[data-v="1"]');
+ await wait(()=>!find('[data-act=del-attempt]'));click('[data-act=home]');
 }
 async function run(){
  await wait(()=>find('.dashboard'));
@@ -142,7 +272,17 @@ async function run(){
  check(legacy.querySelector('.words-heading small')?.textContent.includes('参考读音') &&
    [...legacy.querySelectorAll('td:first-child .reading')].map(el=>el.textContent).join(',')===
    '[북끙녀우는],[계저레],[색까를],[갈쌕삐츠로]','readings in question 16 legacy vocabulary table');
+ const older=win().document.createElement('div');
+ older.innerHTML=win().formatNotes(`## 重点词汇
+| 韩语基本形 | 中文 | 搭配 |
+|---|---|---|
+| 학교 | 学校 | 학교 앞 |`,true);
+ win().addOriginsControl(older,{wordOrigins:[{type:'sino_korean',original:'學校'}]},{key:'102-II-L-1'});
+ check(older.querySelector('.word-row .word-pair').textContent==='학교 앞' &&
+   older.querySelector('.word-origin .etym').textContent==='学校','legacy three-column vocabulary keeps phrase and simplified Hanja');
+ await checkCompactWords();
  await checkInterruptedSummary();
+ await submissionFailures();
  check(all('[data-round]').length===10 && find('.levels .on').innerText==='TOPIK II','papers, level');
  fit('dashboard');
  click('.L [data-question]');
@@ -161,10 +301,13 @@ async function run(){
  check(find('[data-pick="2"].yes') && find('.verdict').innerText.includes('2/2') && win().location.hash==='#102-II-L-1','immediate 2/2 stays');
  await wait(()=>find('#script-art canvas')&&find('.content table'));
  check([...all('.content h3')].map(x=>x.textContent).join(',')==='重点词汇,核心语法'
-   && find('.content').innerText.includes('고르시면') && all('.content tbody tr').length===8
+   && find('.content').innerText.includes('고르시면') && all('.content tbody .word-row').length===8
    && all('.content p strong').length===4 && find('.content').innerText.match(/例句/g)?.length===4
    && !find('.content').innerText.includes('官方答案'),'only vocabulary and grammar in offline notes');
  check([...all('.content tbody .reading')].some(el=>el.textContent.trim()==='[이쪼게서]'),'offline vocabulary includes linked reading');
+ click('.content .word-row button');
+ check(find('.word-extra .book-add') && !find('.word-extra .generate-detail'),'offline table opens without paid detail actions');
+ click('.content .word-row button');
  click('#notes article button');await wait(()=>find('.content .wrong'));
  check(find('.yes')&&find('.content table'),'failed generation preserves grading and previous lesson');
  check(find('.translation').innerText.length>12,'transcript + translation without API');fit('graded');
@@ -243,6 +386,21 @@ async function run(){
  check(all('tr.g').length===1,'history retains mock exam');
  click('[data-act=home]');await reload(()=>find('.dashboard'));
  check(!find('.continue')&&[...all('.count')].every(x=>x.textContent.startsWith('0 /')),'all practice reset after reload');
+ check(!!find('#book-stats'),'notebook mounted');
+ check(win().eval('!studyBook.today(+new Date(2026,0,1,23,59),new Date(2026,0,2,0,1)) && studyBook.today(+new Date(2026,0,2,0,0),new Date(2026,0,2,0,1))'),'notebook uses local midnight');
+ const before=win().fetch;let paid=0;
+ win().fetch=(url,opts)=>{if(url==='/api/explain')paid++;return before.call(win(),url,opts)};
+ click('#vocab-book');await wait(()=>find('.notebook article'));
+ check(find('.notebook article').innerText.includes('고르다'),'notebook restored after reload');
+ const search=find('.notebook input');search.value='挑选';search.dispatchEvent(new Event('input'));
+ check(all('.notebook article').length===1,'search by Chinese');fit('notebook');
+ click('[data-detail]');await wait(()=>find('.book-details').textContent);
+ click('[data-act=home]');click('#grammar-book');await wait(()=>find('.notebook article'));
+ check(find('.notebook article').textContent.includes('시면'),'grammar bookmark');
+ click('[data-act=home]');click('#review-now');await wait(()=>find('[data-show]'));click('[data-show]');
+ click('[data-rate=forgot]');await wait(()=>!find('[data-rate=forgot]'));
+ check(!paid,'review and cached detail require no AI');
+ click('[data-act=home]');win().fetch=before;
  click('[data-l="I"]');click('.R [data-question]');check(win().location.hash==='#102-I-R-31','level I reading');
 }
 run().catch(e=>log.push(e.stack,win().document.body.innerText.slice(0,350))).finally(()=>fetch('/report',{method:'POST',body:log.join('\n')}));

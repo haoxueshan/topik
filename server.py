@@ -13,6 +13,8 @@ import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
 
+import exam_store
+import notebook
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -93,6 +95,7 @@ def init():
         for key, initial in dict(records=None, active=None, favorites=[], study={"items": {}}).items():
             if not (DATA / (key + ".json")).exists():
                 write(key, initial)
+        exam_store.sessions_for(read, write, read("records") or {})
     if not AVAILABLE:
         raise SystemExit("Missing papers. Check papers/ and app/data/.")
     print(f"Ready: {len(AVAILABLE)} / {len(TESTS)} complete papers.")
@@ -158,11 +161,33 @@ def question(key):
     raise HTTPException(400, "题号无效")
 
 
+@app.get("/api/notebook")
+def cards():
+    with locked():
+        return notebook.snapshot(read("notebook",{"cards":{}}))
+
+
+@app.get("/api/notebook/{card_id}")
+def card_detail(card_id:str):
+    with locked():
+        return {"detail":notebook.cached_detail(card_id,read)}
+
+
+@app.post("/api/notebook")
+def change_card(value:dict):
+    with locked():
+        return notebook.update(value,read,write,question)
+
+
 @app.get("/api/{name}")
-def get_data(name: str):
+def get_data(name: str, sessions: bool = False):
     if name not in {"records", "active", "favorites", "study"}:
         raise HTTPException(404)
     with locked():
+        if name == "active":
+            live = exam_store.sessions_for(read, write, read("records") or {})
+            ordered = sorted(live.values(), key=lambda s:s["updatedAt"], reverse=True)
+            return ordered if sessions else next(iter(ordered), None)
         return read(name)
 
 
@@ -198,6 +223,7 @@ def clear_study(value: dict):
             deleted = [a["id"] for a in attempts if a.get("mode") in ("practice", "redo")
                        and (scope == "all" or a.get("testId") == scope)]
             if deleted:
+                records.setdefault("closedIds", []).extend(deleted)
                 records["attempts"] = [a for a in attempts if a["id"] not in deleted]
                 write("records", records)
         return {"study": state, "deleted": deleted, "count": len(removed)}
@@ -206,9 +232,7 @@ def clear_study(value: dict):
 def update(name, value):
     with locked():
         if name in {"records", "active"}:
-            if value is not None and not isinstance(value, dict):
-                raise HTTPException(400)
-            write(name, value)
+            return exam_store.apply(name, value, read, write)
         elif name == "favorites":
             key = value["key"]
             question(key)

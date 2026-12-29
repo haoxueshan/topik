@@ -150,7 +150,6 @@ button.no {background:#ffebee!important;border-color:#e35b6d!important}
 #notes th,#notes td {min-width:92px;padding:8px;border:1px solid var(--line);text-align:left}
 #notes th,.translation {background:var(--bg)}
 .translation {padding:12px 20px;border-radius:10px}
-#notes .lesson-actions {display:flex;justify-content:flex-end;gap:20px;border-top:1px solid var(--line)}
 #notes .words-heading {margin-bottom:8px;color:var(--ink2)}
 #notes .words-heading h3 {margin:0}
 #notes .reading {display:block;font-size:14px;line-height:1.5;font-weight:400;color:var(--ink2);word-break:normal;overflow-wrap:anywhere}
@@ -289,4 +288,122 @@ button.no {background:#ffebee!important;border-color:#e35b6d!important}
   #pair {width:100%}
   #player:not(:empty)+#paper-art canvas {width:auto;max-width:100%;max-height:max(330px,calc(100dvh - 370px));margin:auto}
   .options {padding-top:8px}
+}
+
+.origin {display:inline-block;padding:2px 7px;border-radius:5px;font-weight:600;font-size:12px;line-height:1.65;background:#eef1f5;color:#48576a}
+.origin-sino_korean {background:#e1edff;color:#2056aa}
+.origin-native {background:#dcf5e8;color:#176646}
+.origin-loanword {background:#fff0da;color:#954300}
+.origin-hybrid {background:#f0e8ff;color:#6935a3}
+.etym {display:block;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+/* Vocabulary uses the same six fields for the table and compact phone list. */
+#notes .word-bar {gap:0;border-top:1px solid var(--line);padding-top:8px;margin:6px 0 0}
+#notes .word-bar h3 {font-size:18px;color:var(--ink)}
+#notes .word-count {margin-left:6px;font-size:14px;font-weight:400;color:var(--ink2)}
+#notes .word-help {width:36px;color:var(--ink2)}
+#notes .word-help span {font:600 12px/15px Georgia,serif;border:1px solid var(--ink3);width:16px;height:16px;border-radius:50%}
+#notes .lesson-actions {margin-left:auto}
+#notes .word-bar {flex-wrap:wrap}
+#notes .word-bar .supplement {margin:0 8px 0 auto;padding:3px 8px;min-height:34px;font-size:13px}
+#notes .supplement+.lesson-actions {margin-left:0}
+@media(max-width:365px){
+  #notes .word-bar .supplement {font-size:12px;padding-inline:4px;margin-right:5px}
+  #notes .word-bar .word-help {width:25px}
+  #notes .word-bar h3 {font-size:16px}
+}
+#notes .lesson-actions button {font-size:13px}
+#notes .origin-filter {display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;margin:0 0 10px;border-bottom:1px solid var(--line)}
+#notes .origin-filter button {position:relative;gap:4px;color:var(--ink2);font-size:14px;white-space:nowrap}
+#notes .origin-filter button span {font-size:12px;font-variant-numeric:tabular-nums}
+#notes .origin-filter button[aria-pressed=true]{font-weight:600;color:var(--accent-2)}
+#notes .origin-filter button[aria-pressed=true]::after {content:"";position:absolute;inset:auto 0 -1px;height:2px;background:var(--accent);border-radius:2px}
+#notes .vocab>thead th {font-size:13px;background:var(--bg);color:var(--ink2);border:0}
+#notes .vocab>thead th:first-child {width:19%}
+#notes .vocab>thead th:nth-child(3) {width:10%}
+#notes .vocab>thead th:nth-child(4) {width:17%}
+#notes .vocab>thead th:last-child {width:21%}
+#notes .vocab>tbody>tr>td {border:0;border-bottom:1px solid var(--line)}
+#notes .vocab .word-row>td {padding:10px 7px;line-height:1.5}
+#notes .word-row.is-open>td {background:#f6f9ff;border-bottom-color:transparent}
+#notes .word-row .word-form button {min-height:0}
+#notes .vocab .word-base,#notes .vocab .word-pos,#notes .vocab .word-pair {font-size:14px;color:var(--ink2)}
+#notes .word-origin small,#notes .mobile-pos {display:none}
+#notes .word-row.is-open .word-origin small {display:block;color:var(--ink2);font-size:12px}
+#notes .vocab .etym {margin-top:3px}
+#notes .vocab .origin-unknown,#notes .vocab .origin-missing {padding:0;font-weight:400;background:none;color:var(--ink2)}
+#notes .vocab .point-detail {padding:0 12px 9px;white-space:normal}
+#notes .word-extra {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;font-size:14px;color:var(--ink2)}
+#notes .detail-body.has-detail {flex-basis:100%;color:var(--ink);font-size:15px}
+#notes .detail-body:not(.has-detail) {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#notes .word-extra .book-add,#notes .word-extra .generate-detail {font-size:13px;min-height:38px;margin:0;background:none;padding:4px 8px}
+#notes .word-extra .book-add {margin-left:auto;gap:6px}
+#notes .word-extra .generate-detail {background:var(--accent-weak);padding-inline:14px}
+#notes .word-extra .book-add[aria-pressed=true] {color:var(--ok);background:none}
+#notes .word-extra .book-add[aria-pressed=false]::before {content:"+";font:18px/1 sans-serif}
+#notes .word-more summary {font-size:14px;color:var(--accent-2)}
+#notes .word-extra .detail-error {font-size:13px;text-decoration:underline dotted;text-underline-offset:3px}
+#notes .word-extra .detail-retry {font-size:13px;min-width:36px}
+#notes span[data-sound] {color:var(--accent-2);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer;padding:3px 0}
+@media(max-width:860px){
+  #notes .vocab .word-row>td,#notes .vocab>thead th {padding:8px 4px}
+}
+@media(max-width:620px){
+  #notes .origin-filter {gap:0 clamp(10px,4vw,20px);margin-bottom:0}
+  #notes .origin-filter button {font-size:13px}
+  #notes .vocab,#notes .vocab>tbody,#notes .vocab>tbody>tr:not(.word-row) {display:block;width:100%}
+  #notes .vocab>thead,#notes .vocab .word-pos,#notes .vocab .lemma.same {display:none}
+  #notes .vocab .word-row {
+    display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) 14px;
+    grid-template-areas:"form meaning caret" "base origin caret";
+    align-items:center;gap:4px 10px;padding:13px 2px;border-bottom:1px solid var(--line);line-height:1.45;
+  }
+  #notes .vocab .word-row>td {min-width:0;padding:0;border:none;overflow-wrap:anywhere}
+  #notes .word-row::after {content:"";grid-area:caret;justify-self:center;width:7px;height:7px;border:solid var(--ink3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+  #notes .word-row.is-open::after {transform:rotate(225deg);border-color:var(--accent)}
+  #notes .word-row .word-form {grid-area:form;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px}
+  #notes .word-row .word-form button {display:inline;width:auto;max-width:100%;color:var(--ink);font-size:17px}
+  #notes .word-row .word-form button::before {display:none}
+  #notes .vocab .word-row:not(.is-open) .etym.same {display:none}
+  #notes .vocab .word-meaning {grid-area:meaning;font-size:15px;font-weight:500}
+  #notes .vocab .word-base {grid-area:base;font-size:13px}
+  #notes .mobile-pos {display:inline}
+  #notes .lemma:not(.same)+.mobile-pos::before {content:" · ";color:var(--ink3)}
+  #notes .vocab .reading {display:inline-block;margin-left:6px;padding:0;font-size:13px;max-width:100%;word-break:keep-all}
+  #notes .vocab .word-form .reading {margin:0}
+  #notes .vocab .word-origin {grid-area:origin;display:flex;gap:3px 6px;align-items:center;flex-wrap:wrap}
+  #notes .vocab .origin {line-height:1.55;border-radius:4px;font-weight:500}
+  #notes .vocab .etym {font-size:13px;margin:0;color:var(--ink2)}
+  #notes .vocab .word-pair {display:none}
+  #notes .vocab .word-row.is-open {border:0;padding-bottom:6px;background:#f6f9ff}
+  #notes .vocab .word-row.is-open .word-pair {display:block;grid-column:1/-1;margin-top:3px}
+  #notes .vocab .word-pair::before {content:"搭配";font-size:12px;margin-right:8px}
+  #notes .vocab .point-detail {display:block;width:100%;padding:0 4px 8px}
+  #notes .word-extra {gap:4px}
+  #notes .word-extra .book-add {padding:3px 4px}
+}
+
+.book-bar,.notebook article,.ai-policy {background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-top:18px;box-shadow:var(--shadow)}
+.book-bar,.ai-policy,.book-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.book-bar{justify-content:space-between}
+#book-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;flex:1;min-width:0;font-size:13px;color:var(--ink2)}
+#book-stats b{display:block;font-size:22px;color:var(--accent-2)}
+.ai-policy small,.notebook small{color:var(--ink2)}
+.ai-policy select,.notebook select,.notebook input{background:white;color:var(--ink);border:1px solid var(--line2);border-radius:9px;min-height:42px;max-width:100%;padding:6px 10px;font:inherit}
+.notebook{padding:28px 0 90px;overflow-wrap:anywhere;max-width:880px}
+.notebook h2,.notebook h3{margin:10px 0 18px}
+.notebook article{line-height:1.7}
+.notebook .book-actions,.book-list{margin-top:16px}
+.notebook article p{margin:6px 0}
+.notebook table{width:100%;table-layout:fixed;border-collapse:collapse}
+.notebook td,.notebook th{border:1px solid var(--line);padding:6px}
+.book-details{margin-top:14px}
+#notes .book-add,#notes .generate-detail,#notes .supplement{padding:7px 10px;background:var(--accent-weak);border-radius:8px;margin-top:8px;white-space:normal}
+#notes .book-add[aria-pressed=true]{color:var(--ok);background:#e3f6eb}
+@media(max-width:760px){
+ .book-bar{display:block;padding:14px}
+ #book-stats{font-size:12px}
+ .book-bar .book-actions{margin-top:14px;gap:6px}
+ .book-bar .btn{padding:8px;font-size:13px;flex:1}
+ .notebook .book-actions input{width:100%}
+ .notebook article{padding:14px}
 }

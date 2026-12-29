@@ -11,7 +11,7 @@ import os, re, sys, glob, shutil, subprocess
 import numpy as np
 sys.stdout.reconfigure(encoding='utf-8'); sys.stderr.reconfigure(encoding='utf-8')
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
-FFMPEG = os.environ.get('FFMPEG') or shutil.which('ffmpeg') or r'D:\losslesscut\resources\ffmpeg.exe'   # 环境变量 FFMPEG > PATH > 作者本机
+FFMPEG = os.environ.get('FFMPEG') or shutil.which('ffmpeg') or 'ffmpeg'
 LONG = 8           # 作答静音至少这么长（一般 12–35 秒，最后一题后面紧跟收尾播报的只有 9 秒）；题目里面的停顿最长 6 秒
 PAUSE = 1.5
 

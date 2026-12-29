@@ -9,7 +9,7 @@
 #   대본（S）里的题号再用韩文 OCR 对一遍：翻错页的、插值估的换成韩文 OCR 认到的（script_pos，build_trans.py 也用）。
 #   只有整段录音的回（37 回）每题在录音里从第几秒开始：scratch\cues.py。
 # OCR 结果缓存在 scratch/ocr/（*.txt），删了才会重跑（要几分钟）。用法：python scratch\pages.py [回次…]
-import os, re, sys, json, glob, subprocess
+import os, re, sys, json, glob, subprocess, tempfile
 sys.stdout.reconfigure(encoding='utf-8'); sys.stderr.reconfigure(encoding='utf-8')   # 控制台默认 GBK，打印韩文会崩
 import numpy as np
 import pymupdf
@@ -21,7 +21,11 @@ ROOT = os.path.dirname(HERE)
 PAPERS = os.path.join(ROOT, 'papers')
 OCRDIR = os.path.join(HERE, 'ocr')
 OUT = os.path.join(ROOT, 'app', 'data', 'tests.js')
+sys.path.insert(0,ROOT)
+from page_geometry import scale
 DPI = 150
+STRIP_DPI = 300
+STAGE = None
 YEAR = {102: 2025, 96: 2024, 91: 2023, 83: 2022, 64: 2019, 60: 2018, 52: 2017, 47: 2016, 41: 2015, 37: 2014}
 # 各文档里有哪些题：(科目, 起, 止)
 LAYOUT = {
@@ -42,7 +46,7 @@ def render(pdf, outdir, doc):
             open(p, 'wb').write(pix.tobytes('jpg', jpg_quality=75))
             w, h = pix.width, pix.height
         else:
-            r = d[i].rect; w, h = round(r.width * DPI / 72), round(r.height * DPI / 72)
+            pix=pymupdf.Pixmap(p); w,h=pix.width,pix.height
         res.append((p, w, h))
     return res
 
@@ -55,10 +59,13 @@ def strips(pdf, tag):
     for i in range(len(d)):
         p = os.path.join(OCRDIR, 'strip', f'{tag}-{i + 1:02d}.png')
         if not os.path.exists(p):
-            pix = d[i].get_pixmap(dpi=300, colorspace=pymupdf.csGRAY)
+            pix = d[i].get_pixmap(dpi=STRIP_DPI, colorspace=pymupdf.csGRAY)
             a = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width)
             canvas = np.full((a.shape[0], 900), 255, np.uint8)
-            canvas[:, :230] = a[:, 330:560]
+            left = round(scale(330, 2480, pix.width))
+            right = round(scale(560, 2480, pix.width))
+            band = a[:, left:right][:, :canvas.shape[1]]
+            canvas[:, :band.shape[1]] = band
             canvas = np.ascontiguousarray(canvas)
             pymupdf.Pixmap(pymupdf.csGRAY, canvas.shape[1], canvas.shape[0], canvas.tobytes(), 0).save(p)
         out.append(p)
@@ -89,7 +96,7 @@ def ocr(files, cache, lang=''):
 
 def script_ko(n, lv, npg):
     """대본页面图的韩文 OCR（要装 Windows 韩文 OCR 包）；build_trans.py 也用它找 ※[a~b] 说明行"""
-    files = [os.path.join(PAPERS, str(n), lv, 'img', f'script-{i + 1:02d}.jpg') for i in range(npg)]
+    files = [os.path.join(STAGE or PAPERS, str(n), lv, 'img', f'script-{i + 1:02d}.jpg') for i in range(npg)]
     return ocr(files, os.path.join(OCRDIR, f'{n}-{lv}-script-ko.txt'), 'ko')
 
 
@@ -143,7 +150,7 @@ def candidates(full, strip):
         for x, y, w, h, t in lines:
             tt = t.lstrip()
             if tt.startswith('※') or (tt.startswith('[') and x < 200):
-                hrows.append((p, y // 2))
+                hrows.append((p, round(y*DPI/STRIP_DPI)))
     for p, lines in full.items():
         for x, y, w, h, t in lines:
             n = num_of(t)
@@ -154,7 +161,7 @@ def candidates(full, strip):
                 hdrs.append((int(m.group(1)) if m.group(1) else None, int(m.group(2)) if m.group(2) else None, p, y))
     for p, lines in strip.items():
         for x, y, w, h, t in lines:
-            y2 = y // 2
+            y2 = round(y*DPI/STRIP_DPI)
             n = num_of(t)
             if n is not None and x < 120:           # 条里 x<120（300dpi）≈ 原页左边距
                 cands.append((n, p, y2, 'strip'))
@@ -327,9 +334,12 @@ def build(n, lv):
         pdf = os.path.join(base, doc + '.pdf')
         if not os.path.exists(pdf):
             continue
-        pages = render(pdf, os.path.join(base, 'img'), doc)
+        if not STAGE:
+            raise RuntimeError("先建立临时输出目录")
+        pages = render(pdf, os.path.join(STAGE,str(n),lv,'img'), doc)
         W, H = pages[0][1], pages[0][2]
-        t['docs'][doc] = {'pages': len(pages), 'w': W, 'h': H}
+        t['docs'][doc] = {'pages': len(pages), 'w': W, 'h': H,
+                          'pageSizes':[[w,h] for _,w,h in pages],'dpi':DPI}
         if doc not in LAYOUT[lv]:
             continue
         tag = f'{n}-{lv}-{doc}'
@@ -379,6 +389,11 @@ def writing_page(pdf):
 
 
 def main(only):
+    global STAGE, OCRDIR
+    temp=tempfile.mkdtemp(prefix='topik-pages-')
+    STAGE=os.path.join(temp,'papers')
+    OCRDIR=os.path.join(temp,'ocr')
+    print('预览目录',temp)
     os.makedirs(OCRDIR, exist_ok=True)
     miss = [n for n in only if n not in YEAR]
     if miss:
@@ -392,6 +407,17 @@ def main(only):
             continue
         for lv in ('I', 'II'):
             t, found = build(n, lv)
+            if not t['docs'] or any(k not in t['q'] for k in (['L','R','S','W'] if lv=='II' else ['L','R','S'])):
+                raise ValueError(f'{n}-{lv} 缺少 PDF 或题目位置，请检查源文件')
+            for rows in t['q'].values():
+                for row in rows:
+                    doc,p,y,_=row
+                    actual=t['docs'][doc]['pageSizes'][p][1]
+                    row[2]=round(scale(y,actual,t['docs'][doc]['h']))
+            for part,rows in t['groups'].items():
+                meta=t['docs'][t['q'][part][0][0]]
+                for row in rows:
+                    row[3]=round(scale(row[3],meta['pageSizes'][row[2]][1],meta['h']))
             tests[f'{n}-{lv}'] = t
             print(f'{n}-{lv}', ' '.join(f'{k}:{v}' for k, v in found.items()), 'groups', {k: len(v) for k, v in t['groups'].items()}, flush=True)
     tests = dict(sorted(tests.items(), key=lambda x: (-int(x[0].split('-')[0]), x[0])))
@@ -400,8 +426,9 @@ def main(only):
           '// groups：大题 [起, 止, 页, y]（卷面上的 [a~b] 说明）；audio：按题拆好的音轨数（含 00 开场），或 "full" 只有整段录音；\n'
           '// cue：只有整段录音时，每道听力题从第几秒开始；wpage：TOPIK II 正答表里写作模范答案在第几页（0 起）。\n'
           'window.TOPIK_TESTS = ' + json.dumps(tests, ensure_ascii=False, separators=(',', ':')) + ';\n')
-    open(OUT, 'w', encoding='utf-8', newline='\n').write(js)
-    print('写好', OUT)
+    output=os.path.join(temp,'tests.js')
+    open(output, 'w', encoding='utf-8', newline='\n').write(js)
+    print('待核验', output)
 
 
 if __name__ == '__main__':

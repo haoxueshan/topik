@@ -3,8 +3,11 @@
 EXAM.initStudy = async function () {
   let health;
   try { health = await api('/api/health'); } catch { return; }
+  // A FastAPI server must never receive a legacy whole-file write.
+  reliableBackend=true;
   const [state, favorites] = await Promise.all([api('/api/study'), api('/api/favorites')]).catch(()=>[]);
   if (!state || !favorites) { toast('请先运行 install.bat 初始化学习记录'); return; }
+  await studyBook.refresh();
   EXAM.study = createStudy(state, favorites, health);
   REC.prefs.level = localStorage.getItem('topik.level') || 'II';
   document.title = 'TOPIK 自习室';
@@ -87,7 +90,17 @@ function createStudy(state, favorites, health) {
       ${t ? paperPanel(t) : '未找到完整试卷，请运行 install.bat 检查资源。'}
       ${last ? `<div class="line continue"><span>${icon('clock')}${label(last)}</span><button class="btn" data-question="${last.key}">继续上次练习 ${icon('next')}</button></div>` : ''}
       ${recent.length ? `<section class="recent"><h3>最近记录</h3><ul class="hist">${recent.slice(0,3).map(histRow).join('')}</ul></section>` : ''}
+      <label class="ai-policy">知识点解析
+        <select id="ai-policy"><option value="auto">自动基础解析</option><option value="manual">仅手动生成</option><option value="cache">仅使用缓存</option></select>
+        <small>未缓存的详解需手动生成</small></label>
       <footer>真题与录音来自 국립국제교육원 TOPIK 公开资料，仅供个人学习。译文和 AI 解析仅供参考。</footer></main>`;
+    studyBook.mount(open);
+    const policy=$('#ai-policy');
+    policy.value=analysisMode(health);
+    policy.onchange=()=>{
+      localStorage.setItem('topik.analysisMode',policy.value);
+      localStorage.setItem('topik.autoSummary',policy.value==='manual'?'off':'on');
+    };
     $('#stars').onclick = showFavorites;
     $$('[data-round]').forEach(el => el.onclick = () => {
       localStorage.setItem('topik.paper.'+level, el.dataset.round);
@@ -132,11 +145,7 @@ function createStudy(state, favorites, health) {
     modal('<p role="status">正在清除练习记录…</p>',{dismissible:false});
     try {
       await queue;
-      if (includeAttempts && recTimer) {
-        clearTimeout(recTimer);
-        recTimer=0;
-        await api('/api/records',REC);
-      }
+      if (includeAttempts) await recordQueue;
       const response=await fetch('/api/study/clear',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({scope,includeAttempts})
@@ -203,69 +212,6 @@ function createStudy(state, favorites, health) {
     if (current?.key === key) $('#favorite').setAttribute('aria-pressed', favorites.includes(key));
   }
 
-  // Positions use zero-based page numbers and the original image pixel coordinates.
-  function regions({t,it}, script = false) {
-    const raw = TOPIK_TESTS[t.id];
-    const p = script ? 'S' : it.part;
-    const first = script ? 1 : LV[t.level].parts[p].from;
-    const pos = raw.q[p].slice();
-    const doc = pos[0][0], {h,pages} = t.docs[doc];
-    const fix = (no,page,y) => pos[no-first] = [doc,page,y,1];
-    // Several image-only questions confuse the upstream OCR. Use the printed layout.
-    if (t.level === 'II') {
-      const page = t.n <= 41 ? 2 : 4;
-      if (p === 'L') {
-        fix(1,page,260); fix(2,page,920); fix(3,page+1,160);
-      }
-      if (p === 'R') {
-        if (t.n >= 83) {
-          fix(8,5,1235); fix(9,6,165); fix(10,6,880);
-          fix(11,7,160);
-        }
-        if (t.n===64) {fix(1,4,280); fix(2,4,545);}
-      }
-      if (p === 'W' && [37,41,47].includes(t.n)) {
-        fix(51,pages-2,275); fix(52,pages-2,t.n===47?970:910);
-        fix(53,pages-1,155); fix(54,pages-1,t.n===41?725:775);
-      }
-    }
-    const seg = script && segment(t,it);
-    const shared = it.grp.name === '长文' || it.grp.name === '听后回答';
-    const [from,to] = seg ? seg.q : shared ? [it.grp.a,it.grp.b] : [+it.label,+it.label];
-    const start = pos[from-first], next = pos[to-first+1];
-    let page = start[1], top = Math.max(0,start[2]-42);
-    const end = pos[to-first];
-    let last = end[1], bottom = h;
-    const group = raw.groups[p]?.find(g=>g[0]===from);
-    if (group && group[2]===page) top = Math.min(top,Math.max(0,group[3]-28));
-    if (shared || script && from!==to) top = group?.[2]===page ? Math.max(0,group[3]-24) : 0;
-    if (next && next[1]===last) {
-      bottom = next[2]-18;
-      const heading = raw.groups[p]?.find(g=>g[0]===to+1 && g[2]===last);
-      if (heading && heading[3]>end[2]+90) bottom = Math.min(bottom,heading[3]-12);
-    }
-    if (seg) {
-      const [pg,y] = seg.at;
-      if (pg>=page && pg<pages) { last=pg; bottom=Math.min(h,y+6); }
-    }
-    if (p==='L' && t.level==='II' && to===1) bottom=910;
-    if (!start[3] || next && !next[3] || last===page && bottom-top<120) {
-      top=0; bottom=h;
-      if (!start[3]) {page=Math.max(0,page-1); last=Math.min(pages-1,last+1);}
-    }
-    const result=[];
-    // Repeat the printed group instruction when the question starts below it.
-    if (!script && !shared && from!==it.grp.a && it.grp.pos && top>0 && !(p==='L' && t.level==='II' && from===3)) {
-      const [,pg,y]=it.grp.pos;
-      const head=raw.q[p][it.grp.a-first];
-      if (head[1]===pg && head[2]-y>=48 && head[2]-y<=170)
-        result.push({doc,page:pg,top:Math.max(0,y-18),bottom:head[2]-14,instruction:true});
-    }
-    for (let i=page;i<=last;i++)
-      result.push({doc,page:i,top:i===page?top:0,bottom:i===last?bottom:h});
-    return result;
-  }
-  const segment = (t,it) => TOPIK_TRANS[t.id]?.segs.find(s=>s.q[0]<=+it.label && s.q[1]>=+it.label);
   const imageURL = (t,doc,page) => t.img+doc+'-'+pad2(page+1)+'.jpg';
   function draw(box,t,areas) {
     for (const {doc,page,top,bottom} of areas) {
@@ -276,11 +222,13 @@ function createStudy(state, favorites, health) {
       zoom.textContent='正在读取原卷…';
       box.append(zoom);
       img.onload=()=>{
-        const margin=Math.round(img.width*.087);
+        const margin=Math.round(img.naturalWidth*.075);
+        const y=Math.floor(top*img.naturalHeight/t.docs[doc].h);
+        const end=Math.ceil(bottom*img.naturalHeight/t.docs[doc].h);
         canvas.width=img.width-2*margin;
-        canvas.height=bottom-top;
+        canvas.height=end-y;
         try {
-          canvas.getContext('2d').drawImage(img,-margin,-top);
+          canvas.getContext('2d').drawImage(img,-margin,-y);
           zoom.replaceChildren(canvas);
         } catch { zoom.replaceChildren(img); }
         zoom.onclick=()=>enlarge(canvas, img);
@@ -447,15 +395,17 @@ function createStudy(state, favorites, health) {
     if(it.open) writing(current);
     else {
       const summary=$('#auto-summary');
-      summary.checked=localStorage.getItem('topik.autoSummary')!=='off';
+      summary.checked=analysisMode(health)!=='manual' && localStorage.getItem('topik.autoSummary')!=='off';
+      if(analysisMode(health)==='cache')summary.parentElement.firstChild.textContent='自动查看缓存';
       summary.addEventListener('change',()=>{
+        if(analysisMode(health)!=='cache')localStorage.setItem('topik.analysisMode',summary.checked?'auto':'manual');
         localStorage.setItem('topik.autoSummary',summary.checked?'on':'off');
       });
       answerBox(current, retry ? undefined : review ? review.attempt?.answers[it.key] || review.choice || 0 : items[key]?.answer);
     }
   }
 
-  function answerBox(q, pick) {
+  function answerBox(q, pick, fresh=false) {
     const {t,it,key,review,areas}=q;
     const done=pick!=null;
     const ok=pick===it.ans;
@@ -482,7 +432,7 @@ function createStudy(state, favorites, health) {
         item.ts=Date.now();
         if (answer!==it.ans) item.wrong=(item.wrong||0)+1;
         save(key,{answer});
-        answerBox(q,answer);
+        answerBox(q,answer,true);
         $('.verdict').scrollIntoView({block:'nearest'});
       });
       return;
@@ -500,7 +450,7 @@ function createStudy(state, favorites, health) {
       draw($('#script-art'),t,script);
       $('#script-page').onclick=()=>original(t,'script',script[0].page);
     }
-    explanation(notes,{key,areas:[...areas,...script]},health,summary);
+    explanation(notes,{key,areas:[...areas,...script]},health,summary,fresh);
   }
 
   function writing({key,t,it,areas,review}) {
@@ -531,6 +481,10 @@ function createStudy(state, favorites, health) {
       draftTimer=setTimeout(flushDraft,300);
     });
     $('#reference').onclick=()=>original(t,'answer',t.answerPos.W[1]);
+    if(analysisMode(health)==='cache'){
+      $('#review').disabled=true;
+      $('#review').textContent='仅缓存模式';
+    }
     $('#review').onclick=()=>{
       if (!text().trim()) return toast('请先填写答案');
       flushDraft();

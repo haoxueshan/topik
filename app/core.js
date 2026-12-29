@@ -102,27 +102,6 @@ async function api(path, body) {
   if (!r.ok) throw new Error(`${path} ${r.status}`);
   return r.json();
 }
-let recTimer = 0;
-function saveRec() {
-  clearTimeout(recTimer);
-  recTimer = setTimeout(() => { recTimer = 0; api('/api/records', REC).catch(e => toast('保存记录失败：' + e.message)); }, 200);
-}
-let actTimer = 0;
-function saveActive(now = false) {
-  clearTimeout(actTimer);
-  const go = () => api('/api/active', ACTIVE ? JSON.stringify(ACTIVE) : 'null').catch(() => {});
-  if (now) return go();
-  actTimer = setTimeout(go, 700);
-}
-// 关窗：把没交卷的那一场最后存一次，顺便告诉服务端可以退了（8 秒内没新请求才真退，刷新不受影响）。
-// 这里每个请求都要带 ?closing=1：不带的会被服务端当成「页面还在」，清掉退出标记，服务就得空等 30 分钟才退
-window.addEventListener('pagehide', () => {
-  if (SV && !SV.review) { syncAudioState(); syncViewState(); }
-  if (recTimer) navigator.sendBeacon('/api/records?closing=1', JSON.stringify(REC));   // 还没来得及写的（beacon 上限 64 KB，平时早就存过了）
-  if (!EXAM.study || (SV && !SV.review)) navigator.sendBeacon('/api/active?closing=1', ACTIVE ? JSON.stringify(ACTIVE) : 'null');
-});
-setInterval(() => fetch('/api/ping').catch(() => {}), 60000);
-
 // ---------------------------------------------------------------- 试卷
 function addTest(t) {
   t.byKey = Object.fromEntries(t.items.map(i => [i.key, i]));
@@ -199,12 +178,12 @@ function renderHome() {
   const mins = lv.booklets.reduce((s, b) => s + b.min, 0);
 
   let resume = '';
-  if (ACTIVE && TESTS[ACTIVE.testId]) {
-    const t = TESTS[ACTIVE.testId];
-    const bk = ACTIVE.booklets[ACTIVE.bi];
-    const left = limitOf(ACTIVE, bk) ? ` · 剩 ${fmtTime(ACTIVE.remain)}` : '';
-    resume = `<div class="resume"><span>⏸</span><div class="grow"><b>${esc(modeName(ACTIVE))}没做完</b>：${esc(lvOf(t.level).name)} ${tl(t.title)}（${esc(t.tag)}）· ${tl(bk.name)}${left}</div>
-      <button class="btn" data-act="drop-active">放弃</button><button class="btn primary" data-act="resume">继续</button></div>`;
+  for(const active of (reliableBackend?sessions:[ACTIVE]).filter(x=>x && TESTS[x.testId])){
+    const t=TESTS[active.testId], bk=active.booklets[active.bi];
+    const left=limitOf(active,bk)?' · 剩 '+fmtTime(active.remain):'';
+    resume+=`<div class="resume"><div class="grow"><b>${esc(modeName(active))}没做完</b> · ${tl(t.title)} · ${tl(bk.name)}${left}</div>
+      <button class="btn" data-sid="${esc(active.id)}" data-act="drop-active">放弃</button>
+      <button class="btn primary" data-sid="${esc(active.id)}" data-act="resume">继续</button></div>`;
   }
 
   if (EXAM.study) return EXAM.study.home(tests, resume, mkN, recent);
@@ -300,8 +279,9 @@ function newSession(testId, mode, opt = {}) {
     const keys = opt.keys;
     booklets = [{ name: '错题重做', parts: t.parts.filter(p => keys.some(k => t.byKey[k].part === p)), limit: 0, keys }];
   }
+  const id=uid();
   return {
-    id: 'a' + Date.now().toString(36), testId, mode, part: opt.part || null,
+    id, sessionId:id, revision:0, status:'active', testId, mode, part: opt.part || null,
     booklets, bi: 0, phase: 'doing',
     answers: {}, flags: {}, revealed: {}, used: [],
     remain: booklets[0].limit, bElapsed: 0,
@@ -311,13 +291,20 @@ function newSession(testId, mode, opt = {}) {
 }
 
 async function startSession(testId, mode, opt) {
-  if (ACTIVE) {
-    const ok = await confirmBox('放弃没做完的那一场？', `「${esc(modeName(ACTIVE))}」还没交卷，开始新的会把它丢掉（不计成绩）。`, '放弃并开始', '取消');
-    if (!ok) return;
-  }
-  ACTIVE = newSession(testId, mode, opt);
-  saveActive(true);
-  openSession(ACTIVE);
+  if(startSession.busy || pending) return;
+  startSession.busy=true;
+  const S=newSession(testId,mode,opt);
+  try{
+    if(reliableBackend){
+      const writeId=uid();
+      const res=await mutation('/api/active',{op:'start',...metadata(S),writeId,state:S});
+      S.revision=res.revision;S.writeId=writeId;
+      sessions.unshift(S);
+    }else await api('/api/active',S);
+    ACTIVE=S;
+    openSession(S);
+  }catch(e){toast('无法开始考试，请检查连接并刷新进度',5000);}
+  finally{startSession.busy=false;}
 }
 
 // ---------------------------------------------------------------- 做题界面
@@ -415,7 +402,7 @@ function openSession(S, review = null) {
 
 function unmountSession() {
   if (!SV) return;
-  clearInterval(SV.tick);
+  clearInterval(SV.tick);clearTimeout(wTimer);
   syncViewState();
   if (SV.audio) { syncAudioState(); SV.audio.pause(); SV.audio.removeAttribute('src'); SV.audio.load(); }
   if (!SV.review && ACTIVE === SV.S) saveActive(true);
@@ -499,6 +486,7 @@ function onOpenInput(el) {
     v[el.dataset.w] = el.value;
   }
   paintItem(k);
+  if(reliableBackend) remember(S);
   clearTimeout(wTimer);
   wTimer = setTimeout(() => { paintCount(); saveActive(); }, 400);
 }
@@ -506,9 +494,10 @@ function onOpenInput(el) {
 function setWself(a, key, v) {
   const it = TESTS[a.testId].byKey[key];
   a.wself ||= {};
+  const before=a.wself[key]??null;
   if (v === '' || v == null || isNaN(+v)) delete a.wself[key];
   else a.wself[key] = Math.max(0, Math.min(it.pts, Math.round(+v)));
-  saveRec();
+  saveRec({op:"score",attemptId:a.id,key,before,score:a.wself[key]??null});
 }
 
 const shown = it => SV.review || !!SV.S.revealed[it.grp.key];
@@ -749,7 +738,7 @@ function setZoom(d) {
   const v = SV.frames[SV.tab];
   const ratio = v ? v.scrollTop / (v.scrollHeight || 1) : 0;
   REC.prefs.zoom = z;
-  saveRec();
+  saveRec({zoom:z});
   $('#frames').style.setProperty('--zoom', z);
   $('#zoomv').textContent = Math.round(z * 100) + '%';
   if (v) v.scrollTop = ratio * v.scrollHeight;
@@ -804,7 +793,7 @@ function jumpToGrp(gk) {
 
 // toggle：鼠标点已选的那个 = 取消；键盘按数字只管选上
 function answer(k, n, toggle = true) {
-  if (SV.review) return;
+  if (SV.review || pending) return;
   const it = SV.test.byKey[k];
   if (!isMC(it) || shown(it) || n > it.nOpt) return;               // 对过答案的题锁住
   const S = SV.S;
@@ -855,6 +844,9 @@ function togglePause() {
 
 // ---- 交卷 ----
 async function submitBooklet(auto = false) {
+  if(!SV || SV.review || pending || SV.submitted || (SV.confirming && !auto)) return;
+  const instance=SV;
+  if(auto && !$('#modal').hidden) modal.close();
   const S = SV.S, bk = SV.bk;
   if (!auto) {
     const blank = bk.keys.filter(k => !answered(k)).length;
@@ -864,11 +856,16 @@ async function submitBooklet(auto = false) {
     if (fl) bits.push(`<b>${fl}</b> 道标记了待检查`);
     if (SV.audio && isListenBk(bk) && !SV.audioEnded) bits.push('录音还没放完');
     const more = S.mode === 'exam' && S.bi < S.booklets.length - 1;
+    instance.confirming=true;
     const ok = await confirmBox(more ? '交这一部分？' : '交卷？',
       (bits.length ? bits.join('，') + '。' : '全部答完了。') + (more ? '交了就进下一部分，不能回来改。' : ''), '交卷', '继续做');
-    if (!ok || !SV) return;
+    instance.confirming=false;
+    if (!ok || SV!==instance || instance.submitted) return;
   }
-  if (auto) toast('时间到，已自动交卷', 4000);
+  instance.submitted=true;
+  syncAudioState();syncViewState();clearInterval(SV.tick);clearTimeout(wTimer);
+  SV.audio?.pause();
+  if (auto) toast('时间到，正在交卷', 4000);
   S.used[S.bi] = Math.round(S.bElapsed);
   if (S.mode === 'exam' && S.bi < S.booklets.length - 1) {
     S.bi++;
@@ -882,18 +879,26 @@ async function submitBooklet(auto = false) {
   finish(S);
 }
 
-function finish(S) {
+async function finish(S) {
   const a = {
     id: S.id, testId: S.testId, mode: S.mode, part: S.part,
     keys: S.booklets.flatMap(b => b.keys), answers: S.answers, flags: S.flags,
     startedAt: S.startedAt, finishedAt: Date.now(),
     seconds: S.used.reduce((s, x) => s + (x || 0), 0), used: S.used, booklets: S.booklets.map(b => b.name),
   };
-  REC.attempts.push(a);
-  ACTIVE = null;
-  saveRec();
-  saveActive(true);
-  go('result', a);
+  if(!reliableBackend){
+    REC.attempts.push(a); await saveRec(); ACTIVE=null; await saveActive(true);go('result',a);return;
+  }
+  clearTimeout(actTimer);
+  $('#app').inert=true;
+  S.status='submitting';
+  a.attemptId=a.sessionId=S.sessionId;
+  pending={op:'submit',...metadata(S),snapshot:JSON.parse(JSON.stringify(S)),attempt:JSON.parse(JSON.stringify(a))};
+  const saved=persist(pendingKey(pending),pending);
+  if(!saved) toast('无法写入本机存储，请勿关闭页面',5000);
+  await activeQueue;
+  Object.assign(pending,metadata(S));
+  await sendPending();
 }
 
 // ---- 听力 ----
@@ -1220,14 +1225,15 @@ document.addEventListener('click', async e => {
   const d = el.dataset;
   const att = () => REC.attempts.find(x => x.id === d.id);
   switch (d.act) {
-    case 'level': REC.prefs.level = d.l; saveRec(); renderHome(); break;
+    case 'level': REC.prefs.level = d.l; saveRec({level:d.l}); renderHome(); break;
     case 'exam': startSession(d.t, 'exam'); break;
     case 'practice': startSession(d.t, 'practice', { part: d.p }); break;
     case 'resume':
+      ACTIVE=sessions.find(s=>s.id===d.sid)||ACTIVE;
       if (ACTIVE.phase === 'break') go('brk'); else openSession(ACTIVE);
       break;
     case 'drop-active':
-      if (await confirmBox('放弃这一场？', '已经答的不会记成绩，也不会进错题本。', '放弃', '留着')) { ACTIVE = null; saveActive(true); renderHome(); }
+      if (await confirmBox('放弃这一场？', '已经答的不会记成绩，也不会进错题本。', '放弃', '留着')) { ACTIVE=sessions.find(s=>s.id===d.sid)||ACTIVE; await discardActive(); }
       break;
     case 'next-booklet': ACTIVE.phase = 'doing'; saveActive(); openSession(ACTIVE); break;
     case 'home': go('home'); break;
@@ -1237,7 +1243,10 @@ document.addEventListener('click', async e => {
     case 'del-attempt': {
       e.stopPropagation();
       if (await confirmBox('删除这条记录？', '删了就没了，错题本也会跟着变。', '删除', '取消')) {
-        REC.attempts = REC.attempts.filter(x => x.id !== d.id); saveRec(); renderHistory();
+        await recordQueue;
+        if(await saveRec({op:'delete',attemptId:d.id,revision:att()?.revision||0}) || !EXAM.study){
+          REC.attempts = REC.attempts.filter(x => x.id !== d.id); renderHistory();
+        }
       }
       break;
     }
@@ -1251,7 +1260,7 @@ document.addEventListener('click', async e => {
     case 'again': { const a = att(); if (a) startSession(a.testId, a.mode, { part: a.part }); break; }
     case 'redo': { const x = mistakeMap(REC.prefs.level).find(m => m.test.id === d.t); if (x) startSession(d.t, 'redo', { keys: x.keys }); break; }
     case 'spoil': el.textContent = d.a; el.classList.remove('spoil'); break;
-    case 'master': REC.mastered[d.t + '|' + d.k] = Date.now(); saveRec(); renderMistakes(); break;
+    case 'master': REC.mastered[d.t + '|' + d.k] = Date.now(); saveRec({op:"master",key:d.t+"|"+d.k}); renderMistakes(); break;
 
     // ---- 做题界面 ----
     case 'exit':
@@ -1287,9 +1296,9 @@ document.addEventListener('input', e => {
   if (t.dataset?.w && !SV.review) { onOpenInput(t); return; }
   if (act === 'seek') { SV.seeking = true; SV.audio.currentTime = +t.value; }
   if (act === 'only-wrong') $('#sheet-scroll').classList.toggle('only-wrong', t.checked);
-  if (act === 'follow') { REC.prefs.follow = t.checked; saveRec(); }
+  if (act === 'follow') { REC.prefs.follow = t.checked; saveRec({follow:t.checked}); }
   if (act === 'trans') {
-    REC.prefs.trans = t.checked; saveRec();
+    REC.prefs.trans = t.checked; saveRec({trans:t.checked});
     const v = SV.frames.script;
     if (v) {                                    // 译文收起/展开会让下面的内容上下挪，保住当前题在视野里的位置
       v.classList.toggle('no-tr', !t.checked);
@@ -1335,9 +1344,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   REC = { attempts: [], prefs: { level: EXAM.defaultLevel, zoom: 1, follow: true, trans: true }, mastered: {} };
   const loading = EXAM.load();
   try {
-    const [rec, act] = await Promise.all([api('/api/records'), api('/api/active')]);
+    const [rec, act] = await Promise.all([api('/api/records'), api('/api/active?sessions=true')]);
     if (rec) REC = { ...REC, ...rec, prefs: { ...REC.prefs, ...(rec.prefs || {}) }, mastered: rec.mastered || {} };
-    ACTIVE = act || null;
+    reliableBackend=Array.isArray(act);
+    sessions=reliableBackend?act:act?[act]:[];
+    ACTIVE=sessions[0]||null;
   } catch (e) {
     toast('读不了做题记录：' + e.message, 6000);
   }
@@ -1345,5 +1356,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   await EXAM.initStudy?.();
   if (!EXAM.levels[REC.prefs.level]) REC.prefs.level = EXAM.defaultLevel;
   if (ACTIVE && !TESTS[ACTIVE.testId]) ACTIVE = null;
+  if(restoreExam())return;
   if (!EXAM.study?.restore()) go('home');
 });
