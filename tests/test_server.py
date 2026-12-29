@@ -78,9 +78,32 @@ class ServerTests(unittest.TestCase):
         for path in ["/.env","/server.py","/data/active.json","/app/../.env","/papers/%2e%2e/.env"]:
             self.assertEqual(self.client.get(path).status_code,404)
 
+    def test_frontend_cache(self):
+        entry = (server.ROOT / "app/index.html").read_bytes()
+        for path in ("/", "/index.html", "/app/", "/app/index.html?ipad=1228"):
+            with self.subTest(path=path):
+                head = self.client.head(path)
+                self.assertEqual(head.status_code, 200)
+                self.assertEqual(head.content, b"")
+                self.assertEqual(head.headers["cache-control"], "no-store")
+                for validator in ({"If-None-Match":head.headers["etag"]},
+                                  {"If-Modified-Since":head.headers["last-modified"]}):
+                    page = self.client.get(path, headers=validator)
+                    self.assertEqual(page.status_code, 200)
+                    self.assertEqual(page.content, entry)
+                    self.assertEqual(page.headers["cache-control"], "no-store")
+        for path in ("/ai.js?v=3", "/app/study.css", "/pronunciation.js"):
+            asset = self.client.get(path)
+            self.assertEqual(asset.headers["cache-control"], "private, no-cache")
+            cached = self.client.get(path, headers={"If-None-Match":asset.headers["etag"]})
+            self.assertEqual(cached.status_code, 304)
+            self.assertEqual(cached.headers["cache-control"], "private, no-cache")
+        self.assertEqual(self.client.get("/api/health").headers["cache-control"], "no-store")
+        self.assertNotIn("no-store", self.client.get("/favicon.svg").headers.get("cache-control", ""))
+
     def test_access(self):
         with patch.object(server,"PASSWORD","secret"), TestClient(server.app) as remote:
-            for path in ["/","/api/health","/api/records","/papers/102/II/audio/01.mp3"]:
+            for path in ["/","/app/","/index.html","/app/index.html","/api/health","/api/records","/papers/102/II/audio/01.mp3"]:
                 self.assertEqual(remote.get(path).status_code,401)
             self.assertTrue(remote.get("/api/health",auth=("topik","secret")).json()["ok"])
         with patch.object(server,"PASSWORD",""), TestClient(server.app) as remote:
@@ -251,6 +274,47 @@ class ServerTests(unittest.TestCase):
             result = self.client.post("/api/explain", json=req).json()
             self.assertEqual([g[4] for g in result["notes"]["grammar"]], ["온 지","올 때","오거나","오다가"])
             self.assertIn("四个选项",model.call_args.args[0])
+
+    def test_reading_option_formatting_and_cache(self):
+        req = {"key":"102-II-R-1", "areas":[{"doc":"paper2","page":4,"top":262,"bottom":524}]}
+        question = "1. 이 동네로 이사를 ( ) 일 년이 됐다.\n"
+        raw = {"source":question + "① 온 지 ② 올 때 ③ 오거나 ④ 오다가",
+               "words":[["이사","이사","名词","搬家","이사 오다"]],
+               "grammar":[["选项 ①","① 【온지】","V--(으)ㄴ 지","以来","来了以后"],
+                          ["②","【올  때】","V--(으)ㄹ 때","时间","来时"],
+                          ["选项3","【오거나】","V/A-거나","选择","来或者"],
+                          ["选项（4）","【오다가】","V/-다가","转换","来的途中"]]}
+        with patch.dict(os.environ, AI_API_KEY="test", AI_MODEL="test"), patch("ai_service.complete") as model:
+            for source in [raw["source"], question + "1) 온 지 2) 올 때 3) 오거나 4) 오다가"]:
+                model.return_value = json.dumps({**raw, "source":source})
+                result = self.client.post("/api/explain", json={**req, "refresh":True}).json()
+                rows = result["notes"]["grammar"]
+                self.assertEqual([r[2] for r in rows], ["选项"+n for n in "①②③④"])
+                self.assertEqual([r[4] for r in rows], ["온 지","올 때","오거나","오다가"])
+                self.assertEqual([r[0] for r in rows], ["V-(으)ㄴ 지","V-(으)ㄹ 때","V/A-거나","V-다가"])
+            for wrong in ["② 올 때 ① 온 지 ③ 오거나 ④ 오다가", "① 올 때 ② 온 지 ③ 오거나 ④ 오다가",
+                          "① 온 지 ② 올 때 ③ 오거나", "① 온 지 ② 올 때 ③ 오거나 ③ 오다가"]:
+                model.return_value = json.dumps({**raw, "source":question + wrong})
+                self.assertEqual(self.client.post("/api/explain", json={**req,"refresh":True}).status_code, 502)
+            cached = self.client.post("/api/explain", json={**req,"cacheOnly":True}).json()
+            self.assertTrue(cached["cached"])
+            self.assertEqual(cached["notes"], result["notes"])
+            self.assertEqual(model.call_count, 6)
+
+    def test_reading_ocr_correction_is_specific_to_question_one(self):
+        source = "① 온 지 ② 올 때 ③ 오거나 ④ 오다가"
+        grammar = [["选项"+n, "【"+form+"】", label, "含义", "译文"] for n,form,label in [
+            ("①","온 지","V-(으)ㄴ 지"), ("②","올 때","V-(으)ㄹ 때"),
+            ("③","오거나","V/A-거나"), ("④","오다가","V-다가")]]
+        for bad_source, bad_citation in [(True, False), (False, True), (True, True)]:
+            with self.subTest(source=bad_source, citation=bad_citation):
+                grammar[1][1] = "【을 때】" if bad_citation else "【올 때】"
+                raw = {"source":source.replace("올", "을") if bad_source else source,
+                       "words":[], "grammar":grammar}
+                result = parse_lesson(json.dumps(raw), "base", True, key="102-II-R-1")
+                self.assertEqual(result["grammar"][1][:5], ["V-(으)ㄹ 때","含义","选项②","올 때","올 때"])
+        other = parse_lesson(json.dumps(raw), "base", True, key="96-II-R-1")
+        self.assertEqual(other["grammar"][1][3:5], ["을 때","을 때"])
 
     def test_grounded_korean(self):
         self.assertIn("无收音",stem_info("고르다"))

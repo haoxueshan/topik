@@ -15,7 +15,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parent
@@ -112,9 +112,16 @@ async def protect(request: Request, call_next):
         origin = request.headers.get("origin")
         if origin and origin != str(request.base_url).rstrip("/"):
             return JSONResponse({}, 403)
+    # The small entry page selects versioned scripts. Serve it afresh even when
+    # an extracted update has the same size and timestamp as the previous build.
+    path = request.url.path
+    if request.method in ("GET", "HEAD") and path in ("/", "/index.html", "/app/", "/app/index.html"):
+        return FileResponse(ROOT / "app" / "index.html", headers={"Cache-Control": "no-store"})
     response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+    if path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    elif path.endswith((".js", ".css")):
+        response.headers["Cache-Control"] = "private, no-cache"
     return response
 
 

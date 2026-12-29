@@ -414,6 +414,8 @@ function createStudy(state, favorites, health) {
       <div class="meter"><i style="width:${100*(i+1)/list.length}%"></i></div></header>
       <main><section class="exercise">
         <div class="line caption"><b>${icon(it.part)}${tl(t.partName[it.part])} · ${esc(it.grp.name)}</b>
+          ${it.open ? '' : `<label class="summary-setting">每题自动总结
+            <input type="checkbox" role="switch" id="auto-summary"></label>`}
           <button id="original">查看原卷</button></div>
         <div id="player"></div><div id="paper-art"></div>
         <div id="response"></div>
@@ -443,7 +445,14 @@ function createStudy(state, favorites, health) {
     draw($('#paper-art'),t,areas);
     if(it.part==='L') listen(q);
     if(it.open) writing(current);
-    else answerBox(current, retry ? undefined : review ? review.attempt?.answers[it.key] || review.choice || 0 : items[key]?.answer);
+    else {
+      const summary=$('#auto-summary');
+      summary.checked=localStorage.getItem('topik.autoSummary')!=='off';
+      summary.addEventListener('change',()=>{
+        localStorage.setItem('topik.autoSummary',summary.checked?'on':'off');
+      });
+      answerBox(current, retry ? undefined : review ? review.attempt?.answers[it.key] || review.choice || 0 : items[key]?.answer);
+    }
   }
 
   function answerBox(q, pick) {
@@ -463,6 +472,8 @@ function createStudy(state, favorites, health) {
         <button id="retry">重新练习</button></div>`:''}`;
     const notes=$('#notes');
     notes.replaceChildren();
+    const summary=$('#auto-summary');
+    summary.onchange=null;
     if (!done) {
       $$('[data-pick]').forEach(b=>b.onclick=()=>{
         const answer=+b.dataset.pick;
@@ -489,7 +500,7 @@ function createStudy(state, favorites, health) {
       draw($('#script-art'),t,script);
       $('#script-page').onclick=()=>original(t,'script',script[0].page);
     }
-    explanation(notes,{key,areas:[...areas,...script]},health);
+    explanation(notes,{key,areas:[...areas,...script]},health,summary);
   }
 
   function writing({key,t,it,areas,review}) {

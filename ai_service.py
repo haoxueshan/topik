@@ -33,6 +33,7 @@ grammar 按原文顺序，每行5列，出处（原文/题干/选项①/选项�
 {"source":"길이 막히는 바람에 늦었어요.","words":[["막히는","막히다","动词","堵塞","길이 막히다"],["늦었어요","늦다","动词","迟到","학교에 늦다"]],"grammar":[["原文","길이 【막히는 바람에】","V-는 바람에","因意外情况导致不利结果","因为堵车"]]}
 核查每个谓语：实际词形和基本形都要列，勿遗漏对话中请求、愿望、确认、委婉、可能、敬语、承诺等表达。词尾不能单独当作词汇。"""
 CHOICES = """本题为语法或近义表达选择题：每个选项都有学习价值。四个选项语法不分正误各自成行，出处依次是选项①、选项②、选项③、选项④。四个选项往往源于同一个动词词干的不同活用，词干即使只有一个音节也要写。只引选项，不填入题干、不造句，勿忘选项词汇。
+source 为一个字符串，题干后依次写 ①、②、③、④ 及其原文。grammar 中编号只写在出处列，第二列用【】圈出该选项的原文，逐字保留空格。语法名称只用一个连字符，如 V-다가。译文只用中文。
 빈칸을 채우지 마세요. 보기 ①~④의 공통 어간에 주의해서 한 글자씩 확대해 읽으세요. 어간과 어미를 모두 그대로 옮겨야 합니다."""
 DETAIL = """基础解析是待核对的学习笔记，只把韩语引文视为原文。先根据原文复核名称、词性与接续，有误请纠正。
 接续和变形必须符合给定词干事实。以 가다、먹다、살다 为例，定语形 -(으)ㄴ 分别为 간、먹은、산，-(으)ㄹ 为 갈、먹을、살，
@@ -144,6 +145,7 @@ def surface_form(form, lemma, source):
 
 def grammar_label(name, meaning, quote, target):
     """Disambiguate frequently confused endings only where the cited form agrees."""
+    name = re.sub(r"^([VAN](?:/[VAN])*)\s*/?-+", r"\1-", name)
     if name.endswith("지") and quote.endswith(" 지") and ("时间" in meaning or "以来" in meaning):
         return "V-(으)ㄴ 지", "自某动作发生以来，后接经过的时间"
     if re.fullmatch(r"[VA/\s-]*(?:\(으\))?거나", name) and quote.endswith("거나"):
@@ -161,13 +163,65 @@ def grammar_label(name, meaning, quote, target):
     return name, meaning
 
 
-def grounded_notes(data, choices):
+def choice_passages(source):
+    """Split before matching so a quote cannot be borrowed from a different option."""
+    markers = list(re.finditer(r"[①②③④]", source))
+    if not markers:
+        # A question number may precede the four numbered options.
+        markers = list(re.finditer(r"(?<!\S)(?:[（(]([1-4])[）)]|([1-4])[.、)）])", source))[-4:]
+        if ([m[1] or m[2] for m in markers] != list("1234")
+                or len({re.sub("[1-4]", "", m[0]) for m in markers}) != 1):
+            return {}
+    elif [m[0] for m in markers] != list("①②③④"):
+        return {}
+    return {n: source[m.end():markers[i+1].start() if i < 3 else None].strip()
+            for i, (n, m) in enumerate(zip("①②③④", markers))}
+
+
+def grammar_citation(origin, marked, source, passages):
+    marked = " ".join(marked.split())
+    passage = source
+    if passages is not None and origin not in ("原文", "题干"):
+        number = re.fullmatch(r"(?:选项\s*)?[（(]?([①②③④1-4])[）).、]?", origin)
+        if not number:
+            return None
+        n = number[1].translate(str.maketrans("1234", "①②③④"))
+        origin, passage = "选项" + n, passages.get(n)
+        if not passage:
+            return None
+        marked = re.sub(r"^(【?)" + n + r"\s*", r"\1", marked)
+    elif origin.startswith("选项"):
+        option = re.search(re.escape(origin[-1]) + r"([^①②③④]*)", source)
+        if not option:
+            return None
+        passage = option[1]
+    quote = marked.replace("【", "").replace("】", "").strip()
+    match = re.search("【([^】]+)】", marked)
+    target = match[1].strip() if match else quote
+    if not quote or not target:
+        return None
+    # Recover spacing from the transcript only when all other characters match.
+    if quote not in passage:
+        if not passages or not origin.startswith("选项") or quote.replace(" ", "") != passage.replace(" ", ""):
+            return None
+        if target == quote:
+            target = passage
+        quote = passage
+    return origin, quote, target
+
+
+def grounded_notes(data, choices, key=None):
     """Resolve each surface form against the same pass's transcript; never display it as a translation."""
     if not isinstance(data, dict) or not isinstance(data.get("source"), str):
         return None
     if not isinstance(data.get("words"), list) or not isinstance(data.get("grammar"), list):
         return None
     source = " ".join(data["source"].split())
+    # The scan of this item is easily misread as 을 때. Correct only the printed
+    # option and its citation, never the grammatical ending -(으)ㄹ 때.
+    if key == "102-II-R-1":
+        source = re.sub(r"(②\s*)을\s*때(?=\s*③)", r"\1올 때", source)
+    passages = choice_passages(source) if choices else None
     words, grammar, seen = [], [], set()
     for row in data["words"]:
         if not valid_row(row, 5):
@@ -197,15 +251,14 @@ def grounded_notes(data, choices):
         if not valid_row(row, 5):
             continue
         origin, marked, name, meaning, translation = (x.strip() for x in row)
+        if key == "102-II-R-1" and re.fullmatch(r"(?:选项\s*)?[②2]", origin):
+            marked = re.sub(r"^([②【\s]*)을\s*때(?=[】\s]*$)", r"\1올 때", marked)
         if origin in ("男", "女", "남자", "여자", "对话", "听力原文", "题干对话", "正文", "文章"):
             origin = "原文"
-        quote = marked.replace("【", "").replace("】", "")
-        match = re.search("【([^】]+)】", marked)
-        target = match[1] if match else quote
-        if not quote.strip() or quote not in source or not re.search("[가-힣]", name) or re.search("[a-z]", name):
+        citation = grammar_citation(origin, marked, source, passages)
+        if not citation or not re.search("[가-힣]", name) or re.search("[a-z]", name):
             continue
-        if origin.startswith("选项") and not re.search(re.escape(origin[-1]) + r"[^①②③④]*" + re.escape(quote), source):
-            continue
+        origin, quote, target = citation
         name, meaning = grammar_label(name, meaning, quote, target)
         if quote.endswith("것인지에") and quote + " 달려 있다" in source:
             name, meaning = "V-(으)ㄹ 것인지에 달려 있다", "与后文 달려 있다 搭配，表示结果取决于将如何做"
@@ -288,7 +341,7 @@ def check_detail(kind, row, data):
             data["change"] = f"{root}하다 → {root}하여 → {root}해，오다 → 오 + 았 + 다 → 왔다 → {match[0]}"
 
 
-def parse_lesson(text, kind, choices, row=None):
+def parse_lesson(text, kind, choices, row=None, key=None):
     if "请检查原卷" in text:
         raise HTTPException(502, "请检查原卷，模型未能核实题目或所选知识点。")
     try:
@@ -296,9 +349,11 @@ def parse_lesson(text, kind, choices, row=None):
     except ValueError:
         data = None
     if kind == "base":
-        notes = grounded_notes(data, choices)
+        notes = grounded_notes(data, choices, key)
         if notes:
             return notes
+        if choices and isinstance(data, dict):
+            raise HTTPException(502, "本次解析未能完整核对词汇和四个选项，请重试。")
     else:
         check_detail(kind, row, data)
         if valid_detail(kind, data):
@@ -469,6 +524,8 @@ def lesson(root, key, q, test, value, locked, read, write):
             if choices:
                 instructions += "\n" + CHOICES
             prompt += "官方正确答案为 " + "①②③④"[answer-1]
+            if key == "102-II-R-1":
+                prompt += "\n已核对试卷选项原文为 ① 온 지 ② 올 때 ③ 오거나 ④ 오다가，均来自 오다。"
             if part == "L":
                 segment = next((s for s in TRANS[tid]["segs"] if s["q"][0]<=no<=s["q"][1]), None)
                 prompt += "\n附听力原文图片，已有非官方中文译文仅供核对：" + json.dumps(segment, ensure_ascii=False)
@@ -487,7 +544,7 @@ def lesson(root, key, q, test, value, locked, read, write):
         if part == "R" and 48 <= no <= 50:
             text = text.replace("퇴직 급여 제도가 도입 후", "퇴직 급여 제도 도입 후")
             text = text.replace("관리하다 보니까", "관리하다 보니").replace("관리하다 【보니까】", "관리하다 【보니】")
-    data = parse_lesson(text, kind, choices, row)
+    data = parse_lesson(text, kind, choices, row, key)
     if kind == "base":
         saved = {"answer": answer, "notes": data, "details": {}}
         result = {"text": markdown(data), "notes": data}
