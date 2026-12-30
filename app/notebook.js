@@ -12,7 +12,6 @@ const studyBook=(()=>{
   ].find(([re])=>re.test(name))?.[1]||'其他';
   function sync(data){
     cards=data.cards;categories=data.categories;
-    for(const c of cards)if(c.kind==='word')c.displayOrigin=displayOrigin(c.origin,c.lemma,c.meaning);
     renderCounts();
   }
   async function refresh(){
@@ -92,7 +91,7 @@ const studyBook=(()=>{
   const options=values=>values.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
   function facts(c){
     return `<h3 lang="ko">${esc(c.lemma)}</h3><p>${esc(c.meaning)}</p>`+(c.kind==='word'?
-      `<p>${esc(c.form)} ${c.pronunciation?'['+esc(c.pronunciation)+']':''} · ${esc(c.pos)} · ${esc(c.pair)}</p>${originBadge(c.displayOrigin)}`:
+      `<p>${esc(c.form)} ${c.pronunciation?'['+esc(c.pronunciation)+']':''} · ${esc(c.pos)} · ${esc(c.pair)}</p>${originBadge(c.origin)}`:
       `<p lang="ko">${esc(c.quote)}</p><p>${esc(c.translation)}</p>`+
         ['rules','examples','compare'].flatMap(k=>(c[k]||[]).map(r=>`<p>${r.map(esc).join(' · ')}</p>`)).join(''));
   }
@@ -112,9 +111,9 @@ const studyBook=(()=>{
       const query=simplifiedHanja(input.value.trim()).toLowerCase();
       result.replaceChildren();
       for(const c of cards.slice().reverse()){
-        if(c.kind!==kind || (group.value && group.value!==(word?originNames[c.displayOrigin.type]:c.category)) ||
+        if(c.kind!==kind || (group.value && group.value!==(word?originNames[c.origin.type]:c.category)) ||
            (paper.value&&!c.sources.some(s=>s.testId===paper.value)) ||
-           !simplifiedHanja([c.lemma,c.form,c.meaning,c.displayOrigin?.original,c.quote,c.pair].join(' ')).toLowerCase().includes(query))continue;
+           !simplifiedHanja([c.lemma,c.form,c.meaning,c.origin?.original,c.quote,c.pair].join(' ')).toLowerCase().includes(query))continue;
         const article=document.createElement('article');
         result.append(article);
         const source=word?c.sources.find(s=>s.quote):null;
@@ -144,7 +143,7 @@ const studyBook=(()=>{
           if(area.childNodes.length){area.hidden=!area.hidden;return;}
           try{
             const {detail}=await api('/api/notebook/'+c.id);
-            area.innerHTML=detail?pointExplanation(kind,detail,c.displayOrigin):'尚无缓存详解，可返回原题手动生成。';
+            area.innerHTML=detail?pointExplanation(kind,detail,c.origin):'尚无缓存详解，可返回原题手动生成。';
           }catch{toast('读取已有详解失败');}
         };
       }
@@ -163,11 +162,11 @@ const studyBook=(()=>{
     sel.onchange=()=>review(sel.value);
     const next=()=>{
       const candidate=cards.filter(c=>due(c) && c.kind===(mode==='grammar'?'grammar':'word')
-        && (mode!=='han'||c.displayOrigin.type==='sino_korean') && (mode!=='sentence'||c.sources.some(s=>s.quote)))
+        && (mode!=='han'||c.origin.type==='sino_korean') && (mode!=='sentence'||c.sources.some(s=>s.quote)))
         .sort((a,b)=>a.nextReviewAt-b.nextReviewAt);
       const c=candidate[0];
       if(!c){area.innerHTML='<h3>该模式暂无到期内容</h3><button class="btn" data-act="home">返回首页</button>';return;}
-      const prompt={ko:c.lemma,zh:c.meaning,han:simplifiedHanja(c.displayOrigin?.original),sentence:c.sources.find(s=>s.quote)?.quote,grammar:c.lemma}[mode];
+      const prompt={ko:c.lemma,zh:c.meaning,han:simplifiedHanja(c.origin?.original),sentence:c.sources.find(s=>s.quote)?.quote,grammar:c.lemma}[mode];
       area.innerHTML=`<small>剩余 ${candidate.length} 项</small><h2>${esc(prompt)}</h2><button class="btn primary" data-show>显示答案</button>`;
       $('[data-show]',area).onclick=async e=>{
         e.target.disabled=true;

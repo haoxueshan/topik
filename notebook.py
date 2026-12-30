@@ -3,7 +3,7 @@ import time
 import uuid
 from fastapi import HTTPException
 from ai_service import valid_point, valid_row
-from origins import origin
+import origins
 
 DAY = 86400000
 INTERVALS = (1,3,7,14,30,60,120)
@@ -11,7 +11,25 @@ CATEGORIES = ("基础语法","原因与结果","转折与对比","条件与假�
               "推测与判断","间接引用","敬语","高级书面语","其他")
 
 
-def snapshot(data):
+def card_origin(card,cache):
+    if card["kind"]=="word" and card["sources"]:
+        src=card["sources"][-1]
+        row=src["row"]
+        item=card.get("origin") or {}
+        # Saved cards can predate a corrected lesson. Keep review state untouched.
+        if item.get("status")!="dictionary_verified":
+            current=origins.recover(row,None,cache,src["key"])
+            if current["type"]!="unknown":
+                return current
+        return origins.recover(row,item,cache,src["key"],src.get("quote",""))
+
+
+def snapshot(data,read=None):
+    if read:
+        cache=origins.load(read)
+        for card in data["cards"].values():
+            if card["kind"]=="word" and card["sources"]:
+                card["origin"]=card_origin(card,cache)
     return {"cards":list(data["cards"].values()),"categories":CATEGORIES}
 
 
@@ -62,7 +80,7 @@ def add(data, value, question, now):
                   lapseCount=0,lastRating=None,mastered=False)
         if word:
             card.update(form=row[0],pronunciation=short(value.get("pronunciation")),
-                        origin=origin(row,value.get("origin"),source["quote"]),pair=row[4])
+                        origin=origins.origin(row,value.get("origin"),source["quote"],lookup=True),pair=row[4])
         else:
             category=value.get("category")
             card.update(category=category if category in CATEGORIES else "其他",quote=row[3],translation=row[5])
@@ -76,7 +94,7 @@ def add(data, value, question, now):
         existing["quote"] = source["quote"]
         changed = True
     if word and card["origin"]["type"]=="unknown":
-        improved=origin(row,value.get("origin"),source["quote"])
+        improved=origins.origin(row,value.get("origin"),source["quote"],lookup=True)
         if improved["type"]!="unknown":
             card["origin"]=improved
             changed=True
@@ -95,7 +113,7 @@ def update(value,read,write,question):
     if not isinstance(token,str) or not 1<=len(token)<=100:
         raise HTTPException(400,"缺少操作编号")
     if token in data["applied"]:
-        return snapshot(data)
+        return snapshot(data,read)
     now=int(time.time()*1000)
     if op=="add":
         add(data,value,question,now)
@@ -116,7 +134,7 @@ def update(value,read,write,question):
         card["revision"]+=1
     data["applied"][token]=now
     write("notebook",data)
-    return snapshot(data)
+    return snapshot(data,read)
 
 
 def cached_detail(card_id,read):
@@ -131,6 +149,8 @@ def cached_detail(card_id,read):
             rows=lesson["notes"]["words" if kind=="word" else "grammar"]
             detail=lesson["details"][kind+":"+str(rows.index(src["row"]))]
             if valid_detail(kind,detail):
+                if kind=="word" and "originDetail" in detail:
+                    origins.clean_detail(detail,card_origin(card,origins.load(read)),card["lemma"])
                 return detail
         except (KeyError,ValueError,AttributeError,TypeError):
             continue

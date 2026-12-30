@@ -23,7 +23,8 @@ class Origins(unittest.TestCase):
         self.assertEqual([o["original"] for o in out["wordOrigins"]],["學校",None,"記事","騎士"])
         self.assertEqual(out["wordOrigins"][1]["type"],"native")
         data["wordOrigins"].pop()
-        self.assertTrue(all(x==origins.UNKNOWN for x in grounded_notes(data,False)["wordOrigins"]))
+        self.assertEqual(origins.align(data["words"],data["wordOrigins"],stored=True),[None]*5)
+        self.assertTrue(all(x["status"]=="local_verified" for x in grounded_notes(data,False)["wordOrigins"]))
         for item in (None,{},dict(type="native",original="天"),dict(type="foo"),dict(type="sino_korean",original="天空"),dict(type="native",lemma="먹다")):
             self.assertEqual(origins.origin(["하늘","하늘","","天空",""],item),origins.UNKNOWN)
     def test_detail(self):

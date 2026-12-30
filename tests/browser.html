@@ -44,9 +44,7 @@ async function checkLesson() {
   check(all('.words thead th').length===6 && !find('.grammar').open && !calls,'two layers, no eager detail');
   const badge=win().originBadge({type:'sino_korean',original:'環境經濟學校硏究'});
   check(badge.includes('环境经济学校研究') && win().originBadge({type:'hybrid',original:'保護 + 하다'}).includes('保护 + 하다'),'simplify Hanja, preserve Hangul');
-  const shifted={type:'sino_korean',original:'損傷'};
-  check(win().originBadge(win().displayOrigin(shifted,'강도','强度')).includes('强度') && shifted.original==='損傷' &&
-        win().displayOrigin(shifted,'강도','强盗')===shifted,'sense-specific correction does not change cached data');
+  check(win().originBadge({type:'hybrid',original:'力說 + 하다',status:'local_verified'}).includes('本地核实'),'local status shown');
   const detailText=win().pointExplanation('word',{examples:[['환경','环境']],originDetail:{components:[{ko:'환',original:'環',meaning:'环'}],related:[['경제','經濟','经济']]}});
   check(detailText.includes('环') && !/[環經濟]/.test(detailText),'simplify components and related words');
   click('[data-origin=sino_korean]');
@@ -90,7 +88,7 @@ async function checkCompactWords(){
  const original=win().fetch, width=frame.width;
  const panel=win().document.createElement('div');
  const words=[['사과를','사과','名词','道歉','사과를 하다'],['건성으로','건성','名词','敷衍、漫不经心','건성으로 하다']];
- const wordOrigins=['謝過','誕星'].map(original=>({type:'sino_korean',original,status:'ai_inferred'}));
+ const wordOrigins=[{type:'sino_korean',original:'謝過',status:'ai_inferred'},{type:'native',status:'local_verified'}];
  let calls=0;
  win().fetch=async(url,opts)=>{
   if(url!=='/api/explain')return original.call(win(),url,opts);
@@ -107,7 +105,7 @@ async function checkCompactWords(){
   const first=root.querySelector('.word-row'),pair=first.querySelector('.word-pair');
   check(first.offsetHeight<110 && pair.offsetHeight===0 && first.innerText.includes('谢过') &&
       !root.innerText.includes('诞星') && root.innerText.includes('固有词'),'compact phone vocabulary with corrected sense');
-  check(win().displayOrigin(wordOrigins[1],'건성','干性')===wordOrigins[1] && wordOrigins[1].original==='誕星','other senses and original data preserved');
+  check(wordOrigins[1].type==='native','server supplied native classification');
   first.click();
   check(pair.offsetHeight>0 && !root.querySelector('.word-facts') && !calls,'opening reveals the collocation without duplicated facts');
   root.querySelector('.generate-detail').click();
@@ -126,20 +124,28 @@ async function checkCompactWords(){
   const result={cached:true,notes:{words,grammar:[],wordOrigins:words.map(()=>({type:'unknown'}))}};
   article.replaceChildren(win().lessonView(result,request));
   win().addOriginsControl(article,result,request);
-  const inferred={type:'hybrid',original:'逆說 + 하다',status:'ai_inferred'};
-  check(win().displayOrigin(inferred,'역설하다','强调、力言').original==='力說 + 하다' &&
-    win().displayOrigin(inferred,'역설하다','其他义项')===inferred,'origin correction limited to matching sense');
+  check(!win().displayOrigin,'backend is the only origin resolver');
   let queries=0;
   win().fetch=async(url,opts)=>{
+    if(url!=='/api/explain')return original.call(win(),url,opts);
     if(JSON.parse(opts.body).supplement)queries++;
-    return new Response(JSON.stringify({wordOrigins:[wordOrigins[0],{type:'native'}],added:2}));
+    if(queries===1)return new Response(JSON.stringify({wordOrigins:result.notes.wordOrigins,added:0,remaining:2,reason:'no_valid_origin'}));
+    if(queries===2)return new Response(JSON.stringify({wordOrigins:[wordOrigins[0],{type:'unknown'}],added:1,remaining:1}));
+    return new Response(JSON.stringify({wordOrigins:[wordOrigins[0],{type:'native'}],added:1}));
   };
   const btn=article.querySelector('.supplement');
   check(btn?.innerText.includes('2 词') && queries===0,'unknown origins allow manual AI lookup');
   article.querySelector('.word-row').click();
   btn.click();btn.click();
+  await wait(()=>!btn.disabled);
+  check(queries===1 && find('#toast').textContent.includes('已保留原有解析'),'failed lookup preserves rows');
+  btn.click();
+  await wait(()=>!btn.disabled);
+  check(find('#toast').textContent.includes('已补充1个词源，剩余1个待确认') && btn.innerText.includes('1 词') &&
+    article.querySelector('[data-origin=unknown] span').textContent==='1','partial results update filter and remaining count');
+  btn.click();
   await wait(()=>!btn.isConnected);
-  check(queries===1 && article.innerText.includes('谢过') && article.querySelector('.word-extra .book-add') && article.querySelector('[data-origin=native]'),'one batch updates origins and filters in place');
+  check(queries===3 && article.innerText.includes('谢过') && article.querySelector('.word-extra .book-add') && article.querySelector('[data-origin=native]'),'one batch updates origins and filters in place');
  }finally{
   panel.remove();frame.width=width;win().fetch=original;
  }

@@ -22,7 +22,7 @@ class Budget(unittest.TestCase):
         server.write(name,before)
         with patch.dict("os.environ",AI_API_KEY="test",AI_MODEL="test"),patch("ai_service.complete") as model:
             self.assertNotIn("wordOrigins",self.ask().json()["notes"])
-            model.return_value=json.dumps({"wordOrigins":[dict(type="native")]})
+            model.return_value=json.dumps({"wordOrigins":[[1,"고르다","N"]]})
             for _ in range(2):
                 self.assertEqual(self.ask(supplement=True).json()["wordOrigins"][0]["type"],"native")
             self.assertEqual(model.call_count,1)
@@ -32,7 +32,7 @@ class Budget(unittest.TestCase):
             self.assertEqual((usage["unknown"],usage["hits"]),(1,1))
             self.assertNotIn("total",usage)
             server.write(name,dict(answer=2,text="## 重点词汇\n|학교|学校|학교 앞|\n## 核心语法\n가다"))
-            model.return_value=json.dumps({"wordOrigins":[dict(type="sino_korean",original="學校")]})
+            model.return_value=json.dumps({"wordOrigins":[[1,"학교","H","學校"]]})
             self.assertEqual(self.ask(supplement=True).json()["wordOrigins"][0]["original"],"學校")
             self.assertIn("가다",server.read(name)["text"])
 
@@ -60,28 +60,27 @@ class Budget(unittest.TestCase):
 
     def test_partial_origins(self):
         name="explanations/"+self.key
-        words=[[w,w,"名词",m,w] for w,m in zip(["학교","하늘","컴퓨터","환경"],["学校","天空","电脑","环境"])]
+        words=[[w,w,"名词",m,w] for w,m in zip(["학생","하늘","라디오","국어"],["学生","天空","收音机","国语"])]
         before=dict(answer=2,notes=dict(words=words,grammar=base.BASE["grammar"],
                     wordOrigins=[{},dict(type="native"),{},{}]),details={"word:0":base.WORD})
         server.write(name,before)
-        with patch.dict("os.environ",AI_API_KEY="test",AI_MODEL="test"),patch("ai_service.complete") as model,patch("origins.dictionary_lookup") as lookup:
-            model.return_value=json.dumps({"wordOrigins":[[3,"환경","H","環境"],[1,"학교","H","學校"]]})
+        with patch.dict("os.environ",AI_API_KEY="test",AI_MODEL="test"),patch("ai_service.complete") as model,patch("origins.external_lookup",None):
+            model.return_value=json.dumps({"wordOrigins":[[3,"국어","H","國語"],[1,"학생","H","學生"]]})
             result=self.ask(supplement=True).json()
             self.assertEqual(result["added"],2)
-            self.assertEqual(json.loads(model.call_args.args[1][0]["text"]),[words[i] for i in (0,2,3)])
+            self.assertEqual([v["word"] for v in json.loads(model.call_args.args[1][0]["text"])],[words[i] for i in (0,2,3)])
             self.assertEqual([o["type"] for o in result["wordOrigins"]],["sino_korean","native","unknown","sino_korean"])
             saved=server.read(name)
             self.assertEqual(saved["details"],before["details"])
             self.assertEqual(saved["notes"]["grammar"],before["notes"]["grammar"])
             model.return_value=json.dumps({"wordOrigins":[[1,"학교","H","學校"]]})
-            self.assertEqual(self.ask(supplement=True).status_code,502)
+            self.assertEqual(self.ask(supplement=True).json()["reason"],"no_valid_origin")
             self.assertEqual(saved,server.read(name))
-            model.return_value=json.dumps({"wordOrigins":[[1,"컴퓨터","L","computer","英语"]]})
+            model.return_value=json.dumps({"wordOrigins":[[1,"라디오","L","radio","英语"]]})
             self.assertEqual(self.ask(supplement=True).json()["added"],1)
-            self.assertEqual(json.loads(model.call_args.args[1][0]["text"]),[words[2]])
+            self.assertEqual(json.loads(model.call_args.args[1][0]["text"])[0]["word"],words[2])
             self.assertTrue(self.ask(supplement=True).json()["cached"])
             self.assertEqual(model.call_count,3)
-            lookup.assert_not_called()
 
     def test_bounds(self):
         self.assertEqual(vertical_bounds(200,600,1000,2000),(400,1200))

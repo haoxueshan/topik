@@ -164,7 +164,7 @@ def question(key):
 @app.get("/api/notebook")
 def cards():
     with locked():
-        return notebook.snapshot(read("notebook",{"cards":{}}))
+        return notebook.snapshot(read("notebook",{"cards":{}}),read)
 
 
 @app.get("/api/notebook/{card_id}")

@@ -95,36 +95,13 @@ const originNames={native:'固有词',sino_korean:'汉字词',loanword:'外来�
 function originType(entry){
   return !entry?'missing':Object.prototype.hasOwnProperty.call(originNames,entry.type)?entry.type:'unknown';
 }
-// The old model sometimes returned a same-length but shifted origins array.
-// Match both lemma and sense. Never rewrite the cached rows or verification status.
-const originReadings = new Map([
-  ['건성|敷衍、漫不经心', ['native',null]],
-  ['강도|强度', ['sino_korean','強度']],
-  ['산성|酸性', ['sino_korean','酸性']],
-  ['치아|牙齿', ['sino_korean','齒牙']],
-  ['보호막|保护膜', ['sino_korean','保護膜']],
-  ['칫솔질|刷牙', ['hybrid','齒 + 솔 + 질']],
-  ['자극하다|刺激', ['hybrid','刺戟 + 하다']],
-  ['손상되다|受损', ['hybrid','損傷 + 되다']],
-  ['최소|最少', ['sino_korean','最少']],
-  ['대신|代替、反而', ['sino_korean','代身']],
-  ['부여하다|授予、赋予', ['hybrid','附與 + 하다']],
-  ['기술력|技术力', ['sino_korean','技術力']],
-  ['취지|宗旨、意图', ['sino_korean','趣旨']],
-  ['비일비재|层出不穷、屡见不鲜', ['sino_korean','非一非再']],
-  ['역설하다|强调、力言', ['hybrid','力說 + 하다']],
-  ['저해하다|妨碍、阻碍', ['hybrid','沮害 + 하다']]
-]);
-function displayOrigin(entry,lemma,meaning){
-  if(!entry || entry.status==='dictionary_verified')return entry;
-  const correction=originReadings.get(lemma+'|'+meaning);
-  if(!correction || (entry.type===correction[0] && entry.original===correction[1]))return entry;
-  return {type:correction[0],original:correction[1]};
+function originStatus(entry){
+  return {local_verified:'本地核实',dictionary_verified:'词典核实',ai_inferred:'AI 推断'}[entry?.status] || '';
 }
 function originBadge(entry){
   const type=originType(entry);
   const original=['native','missing','unknown'].includes(type)?'':[type==='loanword'?entry.original:simplifiedHanja(entry.original),entry.language].filter(x=>typeof x==='string').join(' · ');
-  const status=entry?.status==='dictionary_verified'?'词典核实':entry?.status==='ai_inferred'?'AI 推断':'';
+  const status=originStatus(entry);
   return `<span class="origin origin-${type}" title="${status}">${originNames[type]}</span>${original?'<span class="etym">'+esc(original)+'</span>':''}`;
 }
 function pointExplanation(kind, data, entry) {
@@ -282,10 +259,13 @@ function lessonView({notes,details={},source='',legacyTable=false}, request) {
   section.updateOrigins=items=>{
     notes.wordOrigins=items;
     rows.forEach((r,i)=>{
-      const row=notes.words[i], entry=displayOrigin(items?.[i],row[1],row[3]);
+      const row=notes.words[i], entry=items?.[i];
+      const detail=details['word:'+i],body=$('.detail-body.has-detail',r.more);
+      if(body && detail && entries[i]?.original!==entry?.original)
+        body.innerHTML=pointExplanation('word',detail,entry);
       entries[i]=entry;
       r.type=originType(entry);
-      const note=entry?.status==='ai_inferred'?'AI 推断':entry?.status==='dictionary_verified'?'词典核实':'';
+      const note=originStatus(entry);
       $('.word-origin',r.tr).innerHTML=originBadge(entry)+(note?'<small>'+note+'</small>':'');
       const original=$('.etym',r.tr);
       if(original?.textContent===row[3])original.classList.add('same');
@@ -376,7 +356,7 @@ function addOriginsControl(body,result,request){
     const count=total-(items||[]).filter(e=>e && originType(e)!=='unknown').length;
     if(count<1){button.remove();return;}
     button.textContent='AI 补查 '+count+' 词';
-    button.title='只查询未确认的词源，调用一次 AI';
+    button.title='优先使用本地结果，最多调用一次 AI';
     $('.lesson-actions',tables[0]).before(button);
   }
   label(entries);
@@ -397,7 +377,12 @@ function addOriginsControl(body,result,request){
       }
       result.wordOrigins=items;
       label(items);
-      toast(update.cached?'已读取缓存词源':'AI 已补充 '+update.added+' 个词源');
+      const remaining=items.filter(e=>!e || e.type==='unknown').length;
+      if(!update.added && update.reason==='retry_limit')toast('已达本轮补查上限，请在 24 小时后再试。');
+      else if(!update.added && remaining)toast('本次未获得可确认的词源，已保留原有解析。');
+      else if(update.added)toast('已补充'+update.added+'个词源，剩余'+remaining+'个待确认。');
+      else toast('已读取缓存词源');
+      if(update.added)studyBook.refresh();
     }catch(e){
       label(result.notes?.wordOrigins || result.wordOrigins);
       toast(lessonMessage(e));
