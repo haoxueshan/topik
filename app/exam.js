@@ -12,7 +12,7 @@ function loadTests() {
     const k = window.TOPIK_KEYS[id];
     if (!k) continue;
     const lv = LV[t.level];
-    const base = `/papers/${t.n}/${t.level}`;
+    const base = topikPlatform.prefix + `/papers/${t.n}/${t.level}`;
     const tr = window.TOPIK_TRANS?.[id];
     const full = t.audio === 'full';
     const audio = full ? [{ url: `${base}/audio/full.mp3`, name: '整段录音' }]

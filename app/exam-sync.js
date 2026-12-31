@@ -2,12 +2,12 @@
 // Per-session journals survive a lost HTTP response. Never replay a whole records.json.
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,'0')).join('');
 let recordQueue=Promise.resolve(), activeQueue=Promise.resolve(), sessions=[], pending=null, sending=false;
-const draftKey = s=>'topik.exam.'+s.sessionId;
+const draftKey = s=>topikPlatform.scoped('topik.exam.')+s.sessionId;
 let reliableBackend=true;
-const pendingKey=s=>'topik.submit.'+s.sessionId;
+const pendingKey=s=>topikPlatform.scoped('topik.submit.')+s.sessionId;
 function readPending(){
   try{
-    const keys=Object.keys(localStorage).filter(k=>k.startsWith('topik.submit.'));
+    const keys=Object.keys(localStorage).filter(k=>k.startsWith(topikPlatform.scoped('topik.submit.')));
     return keys.map(stored).find(x=>x?.attempt && x.attempt.id===x.sessionId) || null;
   }catch{return null;}
 }
@@ -26,7 +26,7 @@ async function mutation(path,body) {
   const timeout=setTimeout(()=>ctrl.abort(),12000);
   try {
     const payload=JSON.stringify(body);
-    const res=await fetch(path,{method:'POST',body:payload,signal:ctrl.signal,keepalive:new Blob([payload]).size<60000});
+    const res=await topikPlatform.request(path,{method:'POST',body:payload,signal:ctrl.signal,keepalive:new Blob([payload]).size<60000});
     const data=await res.json();
     if(!res.ok || !data.ok) throw Object.assign(new Error(data.detail || '保存失败'),{status:res.status});
     return data;
@@ -65,7 +65,7 @@ async function conflictDialog(S,message) {
     <div class="acts"><button class="btn" data-v="stay">保留当前页面</button>
     <button class="btn primary" data-v="server">载入服务器进度</button></div>`,{dismissible:false});
   if(action==='server'){
-    if(!persist('topik.backup.'+S.sessionId+'.'+Date.now(),pending||S)) {
+    if(!persist(topikPlatform.scoped('topik.backup.')+S.sessionId+'.'+Date.now(),pending||S)) {
       toast('无法备份，仍保留当前页面');return;
     }
     forget(draftKey(S));
@@ -152,7 +152,7 @@ async function retryDialog(saved,conflict='') {
     <div class="acts">${conflict?'<button class="btn" data-v="server">载入服务器进度</button>':''}
     <button class="btn primary" data-v="retry">重新提交</button></div>`,{dismissible:false});
   if(retry==='server'){
-    if(!persist('topik.backup.'+pending.sessionId+'.'+Date.now(),pending)) return retryDialog(saved,'本机备份失败，请先复制答案。');
+    if(!persist(topikPlatform.scoped('topik.backup.')+pending.sessionId+'.'+Date.now(),pending)) return retryDialog(saved,'本机备份失败，请先复制答案。');
     forget(draftKey(pending));forget(pendingKey(pending));location.reload();return;
   }
   sendPending();

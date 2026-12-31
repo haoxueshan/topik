@@ -1,4 +1,4 @@
-"""Personal TOPIK server. Run one Uvicorn process via start.bat."""
+"""Standalone or authenticated multi-user TOPIK service."""
 import base64
 import ipaddress
 import json
@@ -6,18 +6,22 @@ import os
 import secrets
 import socket
 import sys
-import tempfile
+import httpx
+import anyio
+import ai_budget
+from platform_access import Platform
+from study_store import StudyStore, owner
 import threading
 import time
 import webbrowser
-from contextlib import contextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import exam_store
 import notebook
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parent
@@ -32,43 +36,35 @@ HOST = os.getenv("APP_HOST", "127.0.0.1")
 PORT = int(os.getenv("APP_PORT", "8080"))
 PASSWORD = os.getenv("ACCESS_PASSWORD", "")
 TESTS = json.loads((ROOT / "app/data/tests.js").read_text("utf8").split(" = ", 1)[1].strip().rstrip(";"))
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-mutex = threading.Lock()
+platform = Platform.configured()
 
 
-@contextmanager
+@asynccontextmanager
+async def lifespan(app):
+    app.state.ai_slots = anyio.CapacityLimiter(int(os.getenv("TOPIK_AI_WORKERS", "6")))
+    async with httpx.AsyncClient(timeout=3, trust_env=False, follow_redirects=False) as client:
+        app.state.access = client
+        yield
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+INDEX = (ROOT / "app/index.html").read_text("utf8")
+
+
+def store():
+    return StudyStore(DATA, owner.get())
+
+
 def locked():
-    DATA.mkdir(exist_ok=True)
-    with mutex, (DATA / ".lock").open("a+b") as f:
-        f.seek(0)
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(f, fcntl.LOCK_EX)
-        yield  # Closing the file releases the lock.
+    return store().locked()
 
 
 def read(name, default=None):
-    file = DATA / (name + ".json")
-    return json.loads(file.read_text("utf-8-sig")) if file.exists() else default
+    return store().read(name, default)
 
 
 def write(name, value):
-    file = DATA / (name + ".json")
-    file.parent.mkdir(exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=file.parent, delete=False, mode="w", encoding="utf8") as f:
-        tmp = Path(f.name)
-        try:
-            json.dump(value, f, ensure_ascii=False, allow_nan=False)
-            f.flush()
-            os.fsync(f.fileno())
-            f.close()
-            os.replace(tmp, file)
-        finally:
-            f.close()
-            tmp.unlink(missing_ok=True)
+    store().write(name, value)
 
 
 def inventory():
@@ -90,6 +86,9 @@ AVAILABLE = inventory()
 
 
 def init():
+    if platform:
+        DATA.mkdir(exist_ok=True)
+        return
     with locked():
         (DATA / "explanations").mkdir(exist_ok=True)
         for key, initial in dict(records=None, active=None, favorites=[], study={"items": {}}).items():
@@ -103,6 +102,36 @@ def init():
 
 @app.middleware("http")
 async def protect(request: Request, call_next):
+    if platform is None:
+        return await personal(request, call_next)
+    path = request.url.path
+    entry = path in ("/", "/index.html", "/app/", "/app/index.html")
+    if request.method not in ("GET", "HEAD") and request.headers.getlist("origin") != [platform.origin]:
+        return JSONResponse({"detail": "请求来源错误"}, 403)
+    try:
+        principal = await platform.resolve(request.app.state.access, request)
+    except HTTPException as exc:
+        if entry and exc.status_code in (401, 403):
+            return RedirectResponse("/", 303, headers={"Cache-Control":"no-store"})
+        return JSONResponse({"detail": exc.detail}, exc.status_code, headers={"Cache-Control":"no-store"})
+    if path.startswith("/api/") and request.headers.getlist("x-page-owner") != [principal.id]:
+        return JSONResponse({"detail": "账号已切换，请刷新页面。"}, 409,
+                            headers={"Cache-Control":"no-store"})
+    request.state.principal = principal
+    token = owner.set(principal.id)
+    try:
+        if entry:
+            html = INDEX.replace('<html lang="zh-CN">', f'<html lang="zh-CN" data-owner="{principal.id}" data-prefix="{platform.prefix}">')
+            response = HTMLResponse(html)
+        else:
+            response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store" if entry or path.startswith("/api/") else "private, no-cache"
+        return response
+    finally:
+        owner.reset(token)
+
+
+async def personal(request, call_next):
     client = request.client.host if request.client else ""
     local = client in ("127.0.0.1", "::1") and request.url.hostname in ("localhost", "127.0.0.1", "::1")
     if not local:
@@ -135,8 +164,9 @@ def ping():
 
 
 @app.get("/api/health")
-def health():
-    return {"ok": True, "papers": AVAILABLE, "auto": os.getenv("AI_AUTO_EXPLAIN", "true").lower() == "true",
+def health(request: Request):
+    principal = getattr(request.state, "principal", None)
+    return {"ok": True, "member": bool(principal and principal.member), "papers": AVAILABLE, "auto": os.getenv("AI_AUTO_EXPLAIN", "true").lower() == "true",
             "ai": bool(os.getenv("AI_MODEL") and os.getenv("AI_API_KEY"))}
 
 
@@ -188,7 +218,7 @@ def get_data(name: str, sessions: bool = False):
             live = exam_store.sessions_for(read, write, read("records") or {})
             ordered = sorted(live.values(), key=lambda s:s["updatedAt"], reverse=True)
             return ordered if sessions else next(iter(ordered), None)
-        return read(name)
+        return read(name, {"study": {"items": {}}, "favorites": []}.get(name))
 
 
 @app.post("/api/study/clear")
@@ -268,13 +298,27 @@ def update(name, value):
 
 @app.post("/api/explain")
 @app.post("/api/writing/review")
-def explain(request: Request, value: dict):
+async def explain(request: Request, value: dict):
     import ai_service
     key = value.get("key")
     q = question(key)
     if (q[1] == "W") != request.url.path.endswith("/review"):
         raise HTTPException(400)
-    return ai_service.generate(ROOT, key, q, TESTS[q[0]], value, locked, read, write)
+    principal = getattr(request.state, "principal", None)
+    if principal and value.get("refresh"):
+        raise HTTPException(403, "共享解析只允许管理员更新")
+    data = store()
+
+    def work():
+        options = {}
+        if principal:
+            options = dict(account=principal.id, usage_lock=data.locked,
+                           before_call=lambda kind: ai_budget.reserve(data, principal.member, kind),
+                           generation=data.generation)
+        return ai_service.generate(ROOT, key, q, TESTS[q[0]], value,
+                                   data.cache_lock, data.read, data.write, **options)
+
+    return await anyio.to_thread.run_sync(work, limiter=getattr(request.app.state, "ai_slots", None))
 
 
 @app.post("/api/{name}")
@@ -295,7 +339,7 @@ if __name__ == "__main__":
     init()
     if "--init" in sys.argv:
         sys.exit()
-    if HOST not in ("localhost", "127.0.0.1", "::1") and not PASSWORD:
+    if platform is None and HOST not in ("localhost", "127.0.0.1", "::1") and not PASSWORD:
         sys.exit("Set ACCESS_PASSWORD in .env before enabling remote access.")
     addr = "127.0.0.1" if HOST in ("0.0.0.0", "localhost") else HOST
     url = f"http://{'['+addr+']' if ':' in addr else addr}:{PORT}/"

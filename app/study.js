@@ -9,7 +9,7 @@ EXAM.initStudy = async function () {
   if (!state || !favorites) { toast('请先运行 install.bat 初始化学习记录'); return; }
   await studyBook.refresh();
   EXAM.study = createStudy(state, favorites, health);
-  REC.prefs.level = localStorage.getItem('topik.level') || 'II';
+  REC.prefs.level = localStorage.getItem(topikPlatform.scoped('topik.level')) || 'II';
   document.title = 'TOPIK 自习室';
 };
 
@@ -47,7 +47,7 @@ function createStudy(state, favorites, health) {
     state.last = key;
     const body = JSON.stringify({key, ...change});
     queue = queue.then(async () => {
-      const r = await fetch('/api/study', {method:'POST', body, keepalive:true});
+      const r = await topikPlatform.request('/api/study', {method:'POST', body, keepalive:true});
       if (!r.ok) throw Error();
       const saved = await r.json();
       if (change.answer && items[key]?.answer === change.answer) Object.assign(items[key], saved);
@@ -72,7 +72,7 @@ function createStudy(state, favorites, health) {
   }
   function home(tests, resume, mistakes, recent) {
     const level = REC.prefs.level;
-    localStorage.setItem('topik.level', level);
+    localStorage.setItem(topikPlatform.scoped('topik.level'), level);
     tests = tests.filter(t => health.papers.includes(t.id));
     const last = lookup(state.last);
     const t = selectedPaper(tests);
@@ -94,21 +94,28 @@ function createStudy(state, favorites, health) {
         <select id="ai-policy"><option value="auto">自动基础解析</option><option value="manual">仅手动生成</option><option value="cache">仅使用缓存</option></select>
         <small>未缓存的详解需手动生成</small></label>
       <footer>真题与录音来自 국립국제교육원 TOPIK 公开资料，仅供个人学习。译文和 AI 解析仅供参考。</footer></main>`;
+    if (topikPlatform.connected) {
+      const account = document.createElement('a');
+      account.href = '/';
+      account.className = 'btn';
+      account.textContent = health.member ? '会员 · 返回账号中心' : '返回账号中心';
+      document.querySelector('header.site nav')?.prepend(account);
+    }
     studyBook.mount(open);
     const policy=$('#ai-policy');
     policy.value=analysisMode(health);
     policy.onchange=()=>{
-      localStorage.setItem('topik.analysisMode',policy.value);
-      localStorage.setItem('topik.autoSummary',policy.value==='manual'?'off':'on');
+      localStorage.setItem(topikPlatform.scoped('topik.analysisMode'),policy.value);
+      localStorage.setItem(topikPlatform.scoped('topik.autoSummary'),policy.value==='manual'?'off':'on');
     };
     $('#stars').onclick = showFavorites;
     $$('[data-round]').forEach(el => el.onclick = () => {
-      localStorage.setItem('topik.paper.'+level, el.dataset.round);
+      localStorage.setItem(topikPlatform.scoped('topik.paper.')+level, el.dataset.round);
       renderHome();
     });
   }
   function selectedPaper(tests) {
-    const selected=localStorage.getItem('topik.paper.'+REC.prefs.level);
+    const selected=localStorage.getItem(topikPlatform.scoped('topik.paper.')+REC.prefs.level);
     return tests.find(x=>x.id===selected) || tests[0];
   }
 
@@ -146,7 +153,7 @@ function createStudy(state, favorites, health) {
     try {
       await queue;
       if (includeAttempts) await recordQueue;
-      const response=await fetch('/api/study/clear',{
+      const response=await topikPlatform.request('/api/study/clear',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({scope,includeAttempts})
       });
@@ -288,8 +295,8 @@ function createStudy(state, favorites, health) {
       audio.src=t.audio[full?0:n].url;
       audio.defaultPlaybackRate=audio.playbackRate=+rate.value;
     }
-    rate.value=localStorage.getItem('topik.rate') || '1';
-    rate.onchange=()=>{audio.playbackRate=+rate.value;localStorage.setItem('topik.rate',rate.value);};
+    rate.value=localStorage.getItem(topikPlatform.scoped('topik.rate')) || '1';
+    rate.onchange=()=>{audio.playbackRate=+rate.value;localStorage.setItem(topikPlatform.scoped('topik.rate'),rate.value);};
     audio.preload='metadata';
     audio.onloadedmetadata=()=>{ if (player===audio) { jump(begin());update(); } };
     audio.onerror=()=>{if(player===audio) $('#audio-error').textContent='无法载入原版录音';};
@@ -395,11 +402,11 @@ function createStudy(state, favorites, health) {
     if(it.open) writing(current);
     else {
       const summary=$('#auto-summary');
-      summary.checked=analysisMode(health)!=='manual' && localStorage.getItem('topik.autoSummary')!=='off';
+      summary.checked=analysisMode(health)!=='manual' && localStorage.getItem(topikPlatform.scoped('topik.autoSummary'))!=='off';
       if(analysisMode(health)==='cache')summary.parentElement.firstChild.textContent='自动查看缓存';
       summary.addEventListener('change',()=>{
-        if(analysisMode(health)!=='cache')localStorage.setItem('topik.analysisMode',summary.checked?'auto':'manual');
-        localStorage.setItem('topik.autoSummary',summary.checked?'on':'off');
+        if(analysisMode(health)!=='cache')localStorage.setItem(topikPlatform.scoped('topik.analysisMode'),summary.checked?'auto':'manual');
+        localStorage.setItem(topikPlatform.scoped('topik.autoSummary'),summary.checked?'on':'off');
       });
       answerBox(current, retry ? undefined : review ? review.attempt?.answers[it.key] || review.choice || 0 : items[key]?.answer);
     }

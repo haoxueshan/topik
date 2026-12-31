@@ -98,7 +98,7 @@ async function confirmBox(title, body, ok = '确定', cancel = '取消') {
 // ---------------------------------------------------------------- 存取
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) };
-  const r = await fetch(path, opt);
+  const r = await topikPlatform.request(path, opt);
   if (!r.ok) throw new Error(`${path} ${r.status}`);
   return r.json();
 }

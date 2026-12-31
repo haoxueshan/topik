@@ -69,7 +69,7 @@ function lessonMessage(e) {
 async function askAI(url, request, signal) {
   let response, text;
   try {
-    response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request),signal});
+    response=await topikPlatform.request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request),signal});
     text=await response.text();
   } catch {
     throw new LessonInterrupted('与解析服务的连接中断，请检查网络后重试。');
@@ -136,8 +136,8 @@ function pointExplanation(kind, data, entry) {
 }
 
 function analysisMode(health={}) {
-  return localStorage.getItem('topik.analysisMode') ||
-    (localStorage.getItem('topik.autoSummary')==='off'||health.auto===false && health.ai?'manual':'auto');
+  return localStorage.getItem(topikPlatform.scoped('topik.analysisMode')) ||
+    (localStorage.getItem(topikPlatform.scoped('topik.autoSummary'))==='off'||health.auto===false && health.ai?'manual':'auto');
 }
 function lessonView({notes,details={},source='',legacyTable=false}, request) {
   const section=document.createElement('section');
@@ -397,7 +397,7 @@ function explanation(notes, request, health, summary, fresh=true) {
   const button=$('button',panel), content=$('.content',panel);
   const body=$('.lesson-body',panel), status=$('[role=status]',panel);
   let started=false, lastLesson=null, failed=false;
-  const action=()=>analysisMode()==='cache'?'重新读取缓存':lastLesson?'重新生成解析':failed?'重试加载':'生成解析';
+  const action=()=>analysisMode()==='cache'||(topikPlatform.connected && lastLesson)?'重新读取缓存':lastLesson?'重新生成解析':failed?'重试加载':'生成解析';
   function show(visible, manual=false) {
     content.hidden=!visible;
     button.textContent=visible ? action() : '查看重点总结';
@@ -422,7 +422,7 @@ function explanation(notes, request, health, summary, fresh=true) {
     started=true;
     button.disabled=true;
     const cacheOnly=analysisMode()==='cache'||(!refresh && !manual && (!health.ai || !health.auto || !fresh));
-    if(cacheOnly)refresh=false;
+    if(cacheOnly || topikPlatform.connected)refresh=false;
     status.className='';
     status.textContent=cacheOnly?'读取缓存…':'正在生成解析，可继续做题…';
     try {
@@ -469,7 +469,7 @@ function explanation(notes, request, health, summary, fresh=true) {
   }
   button.onclick=()=>content.hidden ? show(true,true) : load(!!lastLesson || (!failed && !health.ai && fresh),true);
   if(summary) summary.onchange=()=>show(summary.checked);
-  show(summary ? summary.checked : localStorage.getItem('topik.autoSummary')!=='off');
+  show(summary ? summary.checked : localStorage.getItem(topikPlatform.scoped('topik.autoSummary'))!=='off');
 }
 async function reviewWriting(notes,request,button) {
   const panel=document.createElement('article');

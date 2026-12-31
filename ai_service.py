@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from concurrent.futures import Future
+from contextlib import nullcontext
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -623,7 +624,7 @@ def excerpt(source,row):
     return source[max(0,start-38):start+len(row[0])+38][:120]
 
 
-def supplement(previous,name,locked,read,write):
+def supplement(previous,name,locked,read,write,before_call=None):
     if not previous:
         raise HTTPException(409,"没有可补充的解析缓存。")
     key=name.split("/")[-1]
@@ -666,6 +667,8 @@ def supplement(previous,name,locked,read,write):
         prompt=SUPPLEMENT
         if any(v["attempt"]>1 for v in payload):
             prompt+="\n这是纠错请求。逐字核对上次候选与原句，排除同音异义，不要重复失败写法。"
+        if before_call:
+            before_call("origins")
         _stats.called=True
         try:
             output=complete(prompt,[dict(type="text",text=json.dumps(payload,ensure_ascii=False))],kind="origins")
@@ -724,13 +727,14 @@ def log_usage(kind, result, start, locked, read, write):
             write("ai_usage",stats)
 
 
-def generate(root, key, q, test, value, locked, read, write):
+def generate(root, key, q, test, value, locked, read, write, *, account=None,
+             before_call=None, usage_lock=None, generation=None):
     detail=value.get("detail")
     kind=("writing" if q[1]=="W" else "origins" if value.get("supplement") else
           detail.get("kind") if isinstance(detail,dict) else "base")
     if kind not in ("base","word","grammar","writing","origins"):
         raise HTTPException(400)
-    identity=(key,kind,"batch" if kind=="origins" and not value.get("cacheOnly") and "detail" not in value
+    identity=(account,key,kind,"batch" if kind=="origins" and not value.get("cacheOnly") and "detail" not in value
               else json.dumps(value,sort_keys=True,ensure_ascii=False))
     with _flight_lock:
         existing=_flights.get(identity)
@@ -743,7 +747,10 @@ def generate(root, key, q, test, value, locked, read, write):
     _stats.called=False
     result=None
     try:
-        result=generate_one(root,key,q,test,value,locked,read,write)
+        # Recheck shared caches after acquiring the question lock, even across workers.
+        guard = generation(key) if generation and kind != "writing" else nullcontext()
+        with guard:
+            result=generate_one(root,key,q,test,value,locked,read,write,before_call,account)
         future.set_result(result)
         return result
     except Exception as exc:
@@ -753,15 +760,15 @@ def generate(root, key, q, test, value, locked, read, write):
         with _flight_lock:
             _flights.pop(identity,None)
         try:
-            log_usage(kind,result,start,locked,read,write)
+            log_usage(kind,result,start,usage_lock or locked,read,write)
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
             pass  # Telemetry must never invalidate a saved lesson.
 
 
-def generate_one(root, key, q, test, value, locked, read, write):
+def generate_one(root, key, q, test, value, locked, read, write, before_call=None, account=None):
     try:
-        with generation_lock(key):
-            return lesson(root, key, q, test, value, locked, read, write)
+        with (nullcontext() if account and q[1]=="W" else generation_lock(key)):
+            return lesson(root, key, q, test, value, locked, read, write, before_call)
     except HTTPException:
         raise
     except Exception:
@@ -769,7 +776,7 @@ def generate_one(root, key, q, test, value, locked, read, write):
         raise HTTPException(502, "AI 请求失败，请检查网络、模型配置和题图后重试。") from None
 
 
-def lesson(root, key, q, test, value, locked, read, write):
+def lesson(root, key, q, test, value, locked, read, write, before_call=None):
     tid, part, no, index = q
     writing = part == "W"
     choices = part == "R" and test["level"] == "II" and 1 <= no <= 4
@@ -785,7 +792,7 @@ def lesson(root, key, q, test, value, locked, read, write):
     if value.get("supplement"):
         if value.get("cacheOnly") or writing or "detail" in value:
             raise HTTPException(400)
-        return supplement(previous,name,locked,read,write)
+        return supplement(previous,name,locked,read,write,before_call)
     if "detail" in value:
         point = value["detail"]
         if writing or not isinstance(point, dict) or not valid_point(point.get("kind"), point.get("row")):
@@ -844,6 +851,8 @@ def lesson(root, key, q, test, value, locked, read, write):
     content = [{"type":"text", "text":prompt}]
     if kind in ("base", "writing"):
         content.extend(visuals(root, test, part, value.get("areas")))
+    if before_call:
+        before_call(kind)
     _stats.called=True
     text = complete(instructions, content, kind=kind)
     if writing:

@@ -27,7 +27,7 @@ const studyBook=(()=>{
   }
   async function send(op,c,extra){
     const body={op,opId:uid(),id:c?.id,revision:c?.revision,...extra};
-    const res=await fetch('/api/notebook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const res=await topikPlatform.request('/api/notebook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(!res.ok){
       await refresh();
       throw Error(res.status===409?'其他设备已修改，已重新读取':'保存失败，请刷新核对');
